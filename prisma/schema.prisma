@@ -32,6 +32,9 @@ model Product {
   deliveryPincodes String?
   shippingScope   String? @default("all_india")
   deliveryStates  String?
+  deliveryCharge  Float?
+  stateDeliveryCharges String? // Stored as JSON map { [state]: chargeInRupees }
+  pincodeDeliveryCharges String? // Stored as JSON map { [pincode]: chargeInRupees }
   replacementInfo String?
   deliveryInfo   String?
   supportInfo    String?

@@ -1,10 +1,13 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
+import { useCustomer } from "./CustomerContext";
+import { isProductDeliverableToLocation } from "../../lib/indian-regions.mjs";
 
 const CartContext = createContext(null);
 
 export function CartProvider({ children }) {
+  const { deliveryLocation } = useCustomer();
   const [items, setItems] = useState([]);
   const [products, setProducts] = useState([]);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -60,14 +63,18 @@ export function CartProvider({ children }) {
 
   const addItem = (slug, qty = 1, variant = null, color = null) => {
     const product = products.find(product => product.slug === slug);
-    if (!product || product.inStock === false || !Number.isInteger(qty) || qty < 1) return;
+    if (!product || product.inStock === false || !Number.isInteger(qty) || qty < 1) return false;
+    if (deliveryLocation?.pincode || deliveryLocation?.state) {
+      const check = isProductDeliverableToLocation(product, deliveryLocation.pincode, deliveryLocation.state);
+      if (!check.deliverable) return false;
+    }
     if (variant && product.adeniumOptions && product.adeniumOptions[variant]) {
       const opt = product.adeniumOptions[variant];
-      if (typeof opt === 'object' && opt !== null && opt.inStock === false) return;
+      if (typeof opt === 'object' && opt !== null && opt.inStock === false) return false;
     }
     if (color && Array.isArray(product.colors)) {
       const colObj = product.colors.find(c => c.name.toLowerCase() === String(color).toLowerCase());
-      if (colObj && colObj.inStock === false) return;
+      if (colObj && colObj.inStock === false) return false;
     }
     setItems((prev) => {
       const found = prev.find((i) => i.slug === slug && (i.variant || null) === (variant || null) && (i.color || null) === (color || null));
@@ -76,6 +83,7 @@ export function CartProvider({ children }) {
       }
       return [...prev, { slug, qty, variant: variant || null, color: color || null }];
     });
+    return true;
   };
 
   const showCartAfterAdd = () => {

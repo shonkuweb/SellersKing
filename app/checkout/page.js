@@ -8,7 +8,8 @@ import { FiCreditCard, FiLock, FiShield } from "react-icons/fi";
 import { useCart } from "../context/CartContext";
 import { useCustomer } from "../context/CustomerContext";
 import { useStoreSettings } from "../context/StoreSettingsContext";
-import { deliveryPaise, FREE_DELIVERY_THRESHOLD } from "../../lib/shipping.mjs";
+import { calculateOrderDeliveryPaise, FREE_DELIVERY_THRESHOLD } from "../../lib/shipping.mjs";
+import { getStateFromPincode, isProductDeliverableToLocation } from "../../lib/indian-regions.mjs";
 import { checkoutPost, loadRazorpay } from "../../lib/razorpay-checkout";
 import { calculateDiscount } from "../../lib/discounts.mjs";
 import { lineGstPaise, normalizeGstPercent, summarizeOrderGst } from "../../lib/gst.mjs";
@@ -20,20 +21,21 @@ const money = paise => (paise / 100).toLocaleString('en-IN', { minimumFractionDi
 export default function CheckoutPage() {
   const router = useRouter();
   const { items, productsLoading, productsError, removePurchased } = useCart();
-  const { customer } = useCustomer();
+  const { customer, deliveryLocation } = useCustomer();
   const { deliverySettings, offersSettings } = useStoreSettings();
   const [form, setForm] = useState({ name: '', phone: '', email: '', pincode: '', address: '' });
 
   useEffect(() => {
-    if (customer) {
+    const defaultPin = customer?.pincode || deliveryLocation?.pincode || '';
+    if (customer || defaultPin) {
       setForm(current => ({
         ...current,
-        name: current.name || customer.name || '',
-        phone: current.phone || customer.phone || '',
-        pincode: current.pincode || customer.pincode || '',
+        name: current.name || customer?.name || '',
+        phone: current.phone || customer?.phone || '',
+        pincode: current.pincode || defaultPin,
       }));
     }
-  }, [customer]);
+  }, [customer, deliveryLocation]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(null);
@@ -52,7 +54,12 @@ export default function CheckoutPage() {
   const subtotalRupees = Math.floor(subtotal / 100);
   const discountRupees = calculateDiscount(subtotalRupees, discountRule);
   const discountPaise = discountRupees * 100;
-  const shipping = deliveryPaise(subtotal, deliverySettings);
+  const cleanPincode = /^\d{6}$/.test(form.pincode.trim()) ? form.pincode.trim() : '';
+  const detectedState = (cleanPincode ? getStateFromPincode(cleanPincode) : null) || deliveryLocation?.state || customer?.state || '';
+  const outOfRegionItems = (cleanPincode || detectedState)
+    ? items.filter(item => !isProductDeliverableToLocation(item, cleanPincode, detectedState).deliverable)
+    : [];
+  const shipping = calculateOrderDeliveryPaise(items, subtotal, deliverySettings, cleanPincode, detectedState);
   const total = Math.max(100, subtotal - discountPaise + totalGst + shipping);
 
   const [couponInput, setCouponInput] = useState('');
@@ -135,7 +142,7 @@ export default function CheckoutPage() {
         if (existing.status === 'paid') { finish(existing.order, pending.token); return; }
       }
       const payload = {
-        customer: form,
+        customer: { ...form, state: detectedState || undefined },
         items: items.map(item => ({ slug: item.slug, qty: item.qty, variant: item.variant || null, color: item.color || null })),
         expectedTotal: total,
         couponCode: appliedCoupon?.couponCode || undefined
@@ -264,12 +271,20 @@ export default function CheckoutPage() {
                   {discountPaise > 0 && (
                     <p style={{ color: '#16a34a' }}><span>Discount ({discountRule?.title || 'Offer'})</span><strong>-₹{money(discountPaise)}</strong></p>
                   )}
-                  <p><span>Delivery</span><strong>{shipping === 0 ? 'FREE' : `₹${money(shipping)}`}</strong></p>
+                  <p>
+                    <span>Delivery {detectedState ? `(${detectedState})` : ''}</span>
+                    <strong>{shipping === 0 ? 'FREE' : `₹${money(shipping)}`}</strong>
+                  </p>
                   <p className={styles.total}><span>Total payable</span><strong>₹{money(total)}</strong></p>
                 </div>
-                <p className={styles.hint}>Free delivery on orders ₹{(deliverySettings?.freeDeliveryThreshold ?? FREE_DELIVERY_THRESHOLD).toLocaleString('en-IN')} and above. Prices are checked again before payment.</p>
+                {outOfRegionItems.length > 0 && (
+                  <p role="alert" className={styles.couponError} style={{ marginTop: 10 }}>
+                    Out of your delivery region: {outOfRegionItems.map(i => i.title).join(', ')} cannot be delivered to {cleanPincode || detectedState}.
+                  </p>
+                )}
+                <p className={styles.hint}>One-time delivery charge applies per checkout order. Free delivery threshold (₹{(deliverySettings?.freeDeliveryThreshold ?? FREE_DELIVERY_THRESHOLD).toLocaleString('en-IN')}+) applies to store-default products.</p>
               </section>
-              <button className={styles.pay} type="submit" disabled={!items.length || busy}><FiCreditCard aria-hidden="true" />{busy ? 'Processing…' : `Pay ₹${money(total)} with Razorpay`}</button>
+              <button className={styles.pay} type="submit" disabled={!items.length || busy || outOfRegionItems.length > 0}><FiCreditCard aria-hidden="true" />{busy ? 'Processing…' : `Pay ₹${money(total)} with Razorpay`}</button>
             </div>
           </div>
         </fieldset>

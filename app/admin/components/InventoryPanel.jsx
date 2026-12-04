@@ -21,7 +21,7 @@ import {
 import { MdDragIndicator } from "react-icons/md";
 import { useCategories } from "../../hooks/useCategories";
 import { buildCategoryTree, flattenCategoryTree } from "../../../lib/category-tree.mjs";
-import { INDIAN_STATES } from "../../../lib/indian-regions.mjs";
+import { INDIAN_STATES, parseChargeMap } from "../../../lib/indian-regions.mjs";
 import { DEFAULT_PRODUCT_HIGHLIGHTS, HIGHLIGHT_FIELD_META } from "../../../lib/product-highlights.mjs";
 import { parseProductReviews } from "../../../lib/product-reviews.mjs";
 import { MAX_SEARCH_KEYWORDS, parseSearchKeywords, productMatchesSearch } from "../../../lib/product-search.mjs";
@@ -37,6 +37,9 @@ const blank = {
   shippingScope: "all_india",
   deliveryStates: "",
   deliveryPincodes: "",
+  deliveryCharge: "",
+  stateDeliveryCharges: {},
+  pincodeDeliveryCharges: {},
   price: "",
   oldPrice: "",
   gstPercent: "0",
@@ -83,6 +86,11 @@ export default function InventoryPanel() {
   const [highlightOptions, setHighlightOptions] = useState(DEFAULT_PRODUCT_HIGHLIGHTS);
   const [brandOptions, setBrandOptions] = useState([]);
   const [keywordDraft, setKeywordDraft] = useState("");
+  const [bulkStateFee, setBulkStateFee] = useState("");
+  const [newStateChargeName, setNewStateChargeName] = useState("");
+  const [newStateChargeFee, setNewStateChargeFee] = useState("");
+  const [newPinCode, setNewPinCode] = useState("");
+  const [newPinFee, setNewPinFee] = useState("");
 
   const fileRef = useRef(null);
   const fileRef2 = useRef(null);
@@ -216,6 +224,9 @@ export default function InventoryPanel() {
       shippingScope: product.shippingScope || (product.deliveryPincodes ? "pincodes" : "all_india"),
       deliveryStates: product.deliveryStates || "",
       deliveryPincodes: product.deliveryPincodes || "",
+      deliveryCharge: product.deliveryCharge != null ? String(product.deliveryCharge) : "",
+      stateDeliveryCharges: parseChargeMap(product.stateDeliveryCharges),
+      pincodeDeliveryCharges: parseChargeMap(product.pincodeDeliveryCharges),
       oldPrice: product.oldPrice || "",
       gstPercent: product.gstPercent != null ? String(product.gstPercent) : "0",
       image: product.image || "",
@@ -225,6 +236,11 @@ export default function InventoryPanel() {
       ...Object.fromEntries(["plantCare", "deliveryReturns", "deliveryNote", "replacementInfo", "deliveryInfo", "supportInfo", "packagingInfo", "soldLast24Hours"].map(key => [key, product[key] ?? ""]))
     } : { ...blank, productReviews: [{ id: String(Date.now()), image: "", text: "" }] });
     setKeywordDraft("");
+    setBulkStateFee("");
+    setNewStateChargeName("");
+    setNewStateChargeFee("");
+    setNewPinCode("");
+    setNewPinFee("");
     setError(""); setNotice(""); setProcessing(false);
   };
 
@@ -1357,8 +1373,8 @@ export default function InventoryPanel() {
               </div>
             </div>
 
-            {/* Delivery & Shipping Scope */}
-            <h3 className={styles.fieldHeading}>Delivery & Shipping Scope</h3>
+            {/* Regional Visibility & Delivery Charges */}
+            <h3 className={styles.fieldHeading}>Regional Visibility &amp; Delivery Scope</h3>
             <div className={invStyles.shippingScopeSelector}>
               <label className={`${invStyles.scopeOption} ${form.shippingScope === "all_india" ? invStyles.scopeOptionActive : ""}`}>
                 <input
@@ -1369,8 +1385,8 @@ export default function InventoryPanel() {
                   onChange={() => change("shippingScope", "all_india")}
                 />
                 <div>
-                  <strong>All India Delivery</strong>
-                  <p>Ships to all serviceable delivery pincodes across India.</p>
+                  <strong>All India Visibility</strong>
+                  <p>Visible and deliverable across all serviceable Indian pincodes.</p>
                 </div>
               </label>
 
@@ -1383,8 +1399,8 @@ export default function InventoryPanel() {
                   onChange={() => change("shippingScope", "states")}
                 />
                 <div>
-                  <strong>Specific States Only</strong>
-                  <p>Restricted to selected states/UTs (e.g. West Bengal, Odisha).</p>
+                  <strong>Selected State-wise Visibility</strong>
+                  <p>Only visible &amp; deliverable in selected states/UTs. Others see out of region.</p>
                 </div>
               </label>
 
@@ -1397,34 +1413,87 @@ export default function InventoryPanel() {
                   onChange={() => change("shippingScope", "pincodes")}
                 />
                 <div>
-                  <strong>Specific Pincodes Only</strong>
-                  <p>Only customers with exact matching pincodes can buy.</p>
+                  <strong>Pin code-wise Visibility</strong>
+                  <p>Only visible &amp; deliverable for specified 6-digit pincodes.</p>
                 </div>
               </label>
             </div>
 
             {form.shippingScope === "states" && (
               <div className={invStyles.statesPickerBox}>
-                <span className={styles.label} style={{ marginBottom: 4 }}>Select Allowed States / Territories</span>
-                <p className={styles.hint} style={{ margin: "0 0 10px" }}>Only customers shipping to selected states will be permitted to checkout this product.</p>
+                <span className={styles.label} style={{ marginBottom: 4 }}>Select Allowed States / Territories &amp; State Delivery Fees</span>
+                <p className={styles.hint} style={{ margin: "0 0 10px" }}>
+                  Users outside selected states cannot see this product or get &quot;Out of your delivery region&quot; when adding to cart. Set a delivery charge (₹) per state below.
+                </p>
+                <div className={invStyles.bulkFeeRow}>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="0.01"
+                    className={invStyles.feeSmallInput}
+                    placeholder="Bulk fee ₹"
+                    value={bulkStateFee}
+                    onChange={e => setBulkStateFee(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className={invStyles.btnAddSizeSecondary}
+                    disabled={bulkStateFee === ""}
+                    onClick={() => {
+                      const val = Number(bulkStateFee);
+                      if (!Number.isFinite(val) || val < 0) return;
+                      const selected = (form.deliveryStates || "").split(",").map(s => s.trim()).filter(Boolean);
+                      const nextMap = { ...(form.stateDeliveryCharges || {}) };
+                      for (const st of selected) nextMap[st] = val;
+                      change("stateDeliveryCharges", nextMap);
+                    }}
+                  >
+                    Apply to all selected states
+                  </button>
+                </div>
                 <div className={invStyles.statesGrid}>
                   {INDIAN_STATES.map(stateName => {
                     const currentSelected = (form.deliveryStates || "").split(",").map(s => s.trim()).filter(Boolean);
                     const isChecked = currentSelected.includes(stateName);
+                    const stateFee = form.stateDeliveryCharges?.[stateName];
                     return (
-                      <label key={stateName} className={invStyles.stateChip}>
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => {
-                            const next = isChecked
-                              ? currentSelected.filter(s => s !== stateName)
-                              : [...currentSelected, stateName];
-                            change("deliveryStates", next.join(", "));
-                          }}
-                        />
-                        <span>{stateName}</span>
-                      </label>
+                      <div key={stateName} className={invStyles.stateChipRow}>
+                        <label className={invStyles.stateChip}>
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              const next = isChecked
+                                ? currentSelected.filter(s => s !== stateName)
+                                : [...currentSelected, stateName];
+                              change("deliveryStates", next.join(", "));
+                            }}
+                          />
+                          <span>{stateName}</span>
+                        </label>
+                        {isChecked && (
+                          <div className={invStyles.inlineFeeWrap}>
+                            <span>₹</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100000"
+                              step="0.01"
+                              placeholder="Fee"
+                              aria-label={`Delivery charge in rupees for ${stateName}`}
+                              value={stateFee !== undefined ? stateFee : ""}
+                              onChange={e => {
+                                const raw = e.target.value;
+                                const nextMap = { ...(form.stateDeliveryCharges || {}) };
+                                if (raw === "") delete nextMap[stateName];
+                                else nextMap[stateName] = Number(raw);
+                                change("stateDeliveryCharges", nextMap);
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1442,9 +1511,174 @@ export default function InventoryPanel() {
                   placeholder="e.g. 700001, 721253, 700091"
                   onChange={event => change("deliveryPincodes", event.target.value)}
                 />
-                <p className={styles.hint}>Separate multiple pincodes with commas. Customers outside these pincodes cannot place an order for this product.</p>
+                <p className={styles.hint}>Separate multiple pincodes with commas. Users outside these pincodes cannot see this product or order it.</p>
               </div>
             )}
+
+            {/* Regional Delivery Charges Card (All India / State-wise / Pincode-wise) */}
+            <div className={invStyles.deliveryChargesBox}>
+              <h4 className={invStyles.sizeSectionTitle} style={{ marginBottom: 4 }}>
+                <span>Regional Delivery Charges (₹)</span>
+                <span className={invStyles.sizeSectionBadge}>Charged once per checkout</span>
+              </h4>
+              <p className={invStyles.sizeSectionDesc} style={{ marginBottom: 14 }}>
+                Set All India, state-wise, or pincode-wise delivery fees for this product. Even if a customer buys 10 products, delivery is charged once per order.
+              </p>
+
+              <div>
+                <label className={styles.label} htmlFor="product-all-india-delivery-charge">
+                  All India / Default Product Delivery Charge (₹, optional)
+                </label>
+                <input
+                  id="product-all-india-delivery-charge"
+                  type="number"
+                  min="0"
+                  max="100000"
+                  step="0.01"
+                  className={styles.nameInput}
+                  placeholder="Leave blank for Store Settings default, or enter e.g. 0, 50, 80"
+                  value={form.deliveryCharge ?? ""}
+                  onChange={event => change("deliveryCharge", event.target.value)}
+                />
+              </div>
+
+              {form.shippingScope !== "states" && (
+                <div className={invStyles.subChargeBlock}>
+                  <span className={styles.label}>State-wise Delivery Charges (₹, optional overrides)</span>
+                  {Object.keys(form.stateDeliveryCharges || {}).length > 0 && (
+                    <div className={invStyles.chargeTagsList}>
+                      {Object.entries(form.stateDeliveryCharges).map(([st, amt]) => (
+                        <span key={st} className={invStyles.chargeTagChip}>
+                          <span>{st}: <strong>₹{amt}</strong></span>
+                          <button
+                            type="button"
+                            aria-label={`Remove delivery charge for ${st}`}
+                            onClick={() => {
+                              const nextMap = { ...(form.stateDeliveryCharges || {}) };
+                              delete nextMap[st];
+                              change("stateDeliveryCharges", nextMap);
+                            }}
+                          >
+                            <FiX aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className={invStyles.chargeAddRow}>
+                    <select
+                      className={invStyles.chargeSelect}
+                      value={newStateChargeName}
+                      onChange={e => setNewStateChargeName(e.target.value)}
+                      aria-label="Choose state for delivery charge"
+                    >
+                      <option value="">-- Select State --</option>
+                      {INDIAN_STATES.map(st => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100000"
+                      step="0.01"
+                      className={invStyles.feeSmallInput}
+                      placeholder="Fee ₹"
+                      value={newStateChargeFee}
+                      onChange={e => setNewStateChargeFee(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className={invStyles.btnAddSizeSecondary}
+                      disabled={!newStateChargeName || newStateChargeFee === ""}
+                      onClick={() => {
+                        const val = Number(newStateChargeFee);
+                        if (!newStateChargeName || !Number.isFinite(val) || val < 0) return;
+                        change("stateDeliveryCharges", {
+                          ...(form.stateDeliveryCharges || {}),
+                          [newStateChargeName]: val,
+                        });
+                        setNewStateChargeName("");
+                        setNewStateChargeFee("");
+                      }}
+                    >
+                      <FiPlus aria-hidden="true" />
+                      <span>Set State Fee</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className={invStyles.subChargeBlock}>
+                <span className={styles.label}>Pin code-wise Delivery Charges (₹, optional)</span>
+                {Object.keys(form.pincodeDeliveryCharges || {}).length > 0 && (
+                  <div className={invStyles.chargeTagsList}>
+                    {Object.entries(form.pincodeDeliveryCharges).map(([pin, amt]) => (
+                      <span key={pin} className={invStyles.chargeTagChip}>
+                        <span>PIN {pin}: <strong>₹{amt}</strong></span>
+                        <button
+                          type="button"
+                          aria-label={`Remove delivery charge for pincode ${pin}`}
+                          onClick={() => {
+                            const nextMap = { ...(form.pincodeDeliveryCharges || {}) };
+                            delete nextMap[pin];
+                            change("pincodeDeliveryCharges", nextMap);
+                          }}
+                        >
+                          <FiX aria-hidden="true" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className={invStyles.chargeAddRow}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className={invStyles.feeSmallInput}
+                    style={{ width: 140 }}
+                    placeholder="6-digit Pincode"
+                    value={newPinCode}
+                    onChange={e => setNewPinCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="0.01"
+                    className={invStyles.feeSmallInput}
+                    placeholder="Fee ₹"
+                    value={newPinFee}
+                    onChange={e => setNewPinFee(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className={invStyles.btnAddSizeSecondary}
+                    disabled={!/^[1-9]\d{5}$/.test(newPinCode) || newPinFee === ""}
+                    onClick={() => {
+                      const val = Number(newPinFee);
+                      if (!/^[1-9]\d{5}$/.test(newPinCode) || !Number.isFinite(val) || val < 0) return;
+                      change("pincodeDeliveryCharges", {
+                        ...(form.pincodeDeliveryCharges || {}),
+                        [newPinCode]: val,
+                      });
+                      if (form.shippingScope === "pincodes") {
+                        const existingPins = (form.deliveryPincodes || "").split(",").map(s => s.trim()).filter(Boolean);
+                        if (!existingPins.includes(newPinCode)) {
+                          change("deliveryPincodes", [...existingPins, newPinCode].join(", "));
+                        }
+                      }
+                      setNewPinCode("");
+                      setNewPinFee("");
+                    }}
+                  >
+                    <FiPlus aria-hidden="true" />
+                    <span>Set Pincode Fee</span>
+                  </button>
+                </div>
+              </div>
+            </div>
 
             <label className={styles.label} htmlFor="product-description">Description (optional)</label>
             <textarea className={styles.nameInput} id="product-description" rows={4} maxLength={10000} value={form.description || ""} onChange={event => change("description", event.target.value)} placeholder="Tell customers about this product" />

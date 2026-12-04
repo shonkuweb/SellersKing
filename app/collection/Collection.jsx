@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { FiChevronDown, FiChevronRight, FiSliders, FiX } from "react-icons/fi";
 import ProductCard from "../components/ProductCard";
 import { useCart } from "../context/CartContext";
+import { useCustomer } from "../context/CustomerContext";
 import { useCategoryCatalog } from "../hooks/useCategories";
 import { useStoreSearch } from "../components/StoreShell";
 import { buildCategoryTree, flattenCategoryTree, getCategoryAndDescendantIds } from "../../lib/category-tree.mjs";
 import { productMatchesSearch } from "../../lib/product-search.mjs";
+import { isProductVisibleToLocation } from "../../lib/indian-regions.mjs";
 import styles from "./page.module.css";
 
 function getProductCategoryIds(product) {
@@ -23,6 +25,7 @@ function getProductCategoryIds(product) {
 
 export default function Collection() {
   const { products, productsLoading, productsError } = useCart();
+  const { deliveryLocation } = useCustomer();
   const { categories, loading, error } = useCategoryCatalog();
   const { searchQuery, setSearchQuery } = useStoreSearch();
   const [filterOpen, setFilterOpen] = useState(false);
@@ -80,6 +83,9 @@ export default function Collection() {
     }
 
     return products.filter(product => {
+      if (!isProductVisibleToLocation(product, deliveryLocation)) {
+        return false;
+      }
       if (allowedIds) {
         const prodCatIds = getProductCategoryIds(product);
         const matchesCat = prodCatIds.some(id => allowedIds.has(id));
@@ -90,7 +96,7 @@ export default function Collection() {
       }
       return true;
     });
-  }, [products, selected, visible, searchQuery]);
+  }, [products, selected, visible, searchQuery, deliveryLocation]);
 
   const toggle = id => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
 

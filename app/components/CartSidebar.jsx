@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { FiX, FiMinus, FiPlus, FiTrash2, FiShoppingBag, FiArrowRight, FiCheckCircle } from "react-icons/fi";
 import { useCart } from "../context/CartContext";
+import { useCustomer } from "../context/CustomerContext";
 import { useStoreSettings } from "../context/StoreSettingsContext";
 import DiscountNudgeBanner from "./DiscountNudgeBanner";
 import { calculateDiscount } from "../../lib/discounts.mjs";
 import { lineGstPaise, normalizeGstPercent } from "../../lib/gst.mjs";
+import { calculateOrderDeliveryPaise } from "../../lib/shipping.mjs";
 
 export default function CartSidebar() {
   const { items: cartItems, updateQty, removeItem, isSidebarOpen, setIsSidebarOpen } = useCart();
+  const { deliveryLocation } = useCustomer();
   const { deliverySettings, offersSettings } = useStoreSettings();
 
   const toAmount = (value) => {
@@ -29,9 +32,15 @@ export default function CartSidebar() {
   const progressPercent = threshold > 0 ? Math.min(100, Math.round((subtotal / threshold) * 100)) : 100;
   const isFreeDelivery = threshold > 0 && subtotal >= threshold;
 
+  const hasRegion = Boolean(deliveryLocation?.pincode || deliveryLocation?.state);
+  const estimatedShippingPaise = hasRegion
+    ? calculateOrderDeliveryPaise(cartItems, subtotalPaise, deliverySettings, deliveryLocation.pincode, deliveryLocation.state)
+    : 0;
+  const estimatedShippingRupees = estimatedShippingPaise / 100;
+
   const discountRule = offersSettings?.discountRule;
   const discountRupees = calculateDiscount(subtotal, discountRule);
-  const estimatedTotal = Math.max(0, subtotal - discountRupees + totalGstRupees);
+  const estimatedTotal = Math.max(0, subtotal - discountRupees + totalGstRupees + (hasRegion ? estimatedShippingRupees : 0));
 
   return (
     <>
@@ -185,7 +194,17 @@ export default function CartSidebar() {
                 <strong className="cart-subtotal-val">-₹{discountRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </div>
             )}
-            {(discountRupees > 0 || totalGstRupees > 0) && (
+            {hasRegion && (
+              <div className="cart-subtotal-row">
+                <span className="cart-subtotal-label">
+                  Delivery ({deliveryLocation.state || deliveryLocation.pincode})
+                </span>
+                <strong className="cart-subtotal-val">
+                  {estimatedShippingRupees === 0 ? "FREE" : `₹${estimatedShippingRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                </strong>
+              </div>
+            )}
+            {(discountRupees > 0 || totalGstRupees > 0 || hasRegion) && (
               <div className="cart-subtotal-row" style={{ fontWeight: 700, fontSize: '1.05rem', borderTop: '1px dashed #e2e8f0', paddingTop: '0.4rem', marginTop: '0.2rem' }}>
                 <span className="cart-subtotal-label">Estimated Total</span>
                 <strong className="cart-subtotal-val">₹{estimatedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>

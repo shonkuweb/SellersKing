@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   FiImage,
   FiLayers,
   FiLogOut,
+  FiMapPin,
   FiMenu,
   FiPhoneCall,
   FiSearch,
@@ -32,6 +33,7 @@ import { useCart } from "../context/CartContext";
 import { useCustomer } from "../context/CustomerContext";
 import { useStoreSettings } from "../context/StoreSettingsContext";
 import { buildCategoryTree } from "../../lib/category-tree.mjs";
+import { INDIAN_STATES, getStateFromPincode } from "../../lib/indian-regions.mjs";
 
 const StoreSearchContext = createContext(null);
 export function useStoreSearch() { return useContext(StoreSearchContext); }
@@ -89,12 +91,34 @@ export default function StoreShell({ children }) {
     });
   };
   const { items, setIsSidebarOpen } = useCart();
-  const { customer, logout } = useCustomer();
+  const { customer, logout, deliveryLocation, updateDeliveryLocation, clearDeliveryLocation } = useCustomer();
   const { navbarSettings } = useStoreSettings();
   const navItems = (navbarSettings?.items || []).filter(item => item.enabled !== false);
   const [searchQuery, setSearchQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [categoriesExpanded, setCategoriesExpanded] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locPinDraft, setLocPinDraft] = useState("");
+  const [locStateDraft, setLocStateDraft] = useState("");
+  const locationDialogRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = locationDialogRef.current;
+    if (!dialog) return;
+    if (locationModalOpen) {
+      setLocPinDraft(deliveryLocation?.pincode || "");
+      setLocStateDraft(deliveryLocation?.state || "");
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      if (!dialog.open) dialog.showModal();
+      return () => {
+        if (dialog.open) dialog.close();
+        document.body.style.overflow = prevOverflow;
+      };
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [locationModalOpen, deliveryLocation]);
 
   const isAdmin = pathname.startsWith('/admin');
   const isHome = pathname === '/';
@@ -191,6 +215,20 @@ export default function StoreShell({ children }) {
             />
           </div>
         </form>
+        <div className="mobile-location-strip">
+          <button
+            type="button"
+            className="location-pill-btn"
+            onClick={() => setLocationModalOpen(true)}
+          >
+            <FiMapPin aria-hidden="true" />
+            <span>
+              {deliveryLocation?.pincode || deliveryLocation?.state
+                ? `Deliver to: ${deliveryLocation.state || ""}${deliveryLocation.state && deliveryLocation.pincode ? " · " : ""}${deliveryLocation.pincode || ""}`
+                : "Select State / Pincode"}
+            </span>
+          </button>
+        </div>
 
         {/* Desktop Header (active >= 1024px) */}
         <header className="desktop-header">
@@ -375,6 +413,18 @@ export default function StoreShell({ children }) {
                 </Link>
               ))}
             </div>
+            <button
+              type="button"
+              className="location-pill-btn desktop-location-pill"
+              onClick={() => setLocationModalOpen(true)}
+            >
+              <FiMapPin aria-hidden="true" />
+              <span>
+                {deliveryLocation?.pincode || deliveryLocation?.state
+                  ? `Deliver to: ${deliveryLocation.state || ""}${deliveryLocation.state && deliveryLocation.pincode ? " · " : ""}${deliveryLocation.pincode || ""}`
+                  : "Deliver to: All India"}
+              </span>
+            </button>
           </div>
         </nav>
 
@@ -694,6 +744,93 @@ export default function StoreShell({ children }) {
         </aside>
 
         <FloatingCart hidden={menuOpen} />
+
+        <dialog
+          ref={locationDialogRef}
+          className="location-modal-dialog"
+          aria-labelledby="delivery-location-modal-title"
+          onCancel={e => {
+            e.preventDefault();
+            setLocationModalOpen(false);
+          }}
+          onClick={e => {
+            if (e.target === e.currentTarget) setLocationModalOpen(false);
+          }}
+        >
+          <form
+            className="location-modal-card"
+            onSubmit={e => {
+              e.preventDefault();
+              updateDeliveryLocation({ state: locStateDraft, pincode: locPinDraft });
+              setLocationModalOpen(false);
+            }}
+          >
+            <div className="location-modal-header">
+              <div>
+                <h2 id="delivery-location-modal-title">Choose Your Delivery Region</h2>
+                <p>See products available in your state or pincode and accurate regional delivery fees.</p>
+              </div>
+              <button
+                type="button"
+                className="location-modal-close"
+                aria-label="Close delivery location dialog"
+                onClick={() => setLocationModalOpen(false)}
+              >
+                <FiX aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="location-modal-body">
+              <label htmlFor="store-loc-pincode">6-Digit Pincode (optional)</label>
+              <input
+                id="store-loc-pincode"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="e.g. 700001"
+                value={locPinDraft}
+                onChange={e => {
+                  const pin = e.target.value.replace(/\D/g, "").slice(0, 6);
+                  setLocPinDraft(pin);
+                  if (pin.length === 6) {
+                    const detected = getStateFromPincode(pin);
+                    if (detected) setLocStateDraft(detected);
+                  }
+                }}
+              />
+
+              <label htmlFor="store-loc-state">State / Union Territory</label>
+              <select
+                id="store-loc-state"
+                value={locStateDraft}
+                onChange={e => setLocStateDraft(e.target.value)}
+              >
+                <option value="">-- All India (Show All Products) --</option>
+                {INDIAN_STATES.map(st => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="location-modal-actions">
+              {(deliveryLocation?.state || deliveryLocation?.pincode) && (
+                <button
+                  type="button"
+                  className="location-clear-btn"
+                  onClick={() => {
+                    clearDeliveryLocation();
+                    setLocationModalOpen(false);
+                  }}
+                >
+                  Reset to All India
+                </button>
+              )}
+              <button type="submit" className="location-apply-btn">
+                Apply Location
+              </button>
+            </div>
+          </form>
+        </dialog>
       </div>
     </StoreSearchContext.Provider>
   );

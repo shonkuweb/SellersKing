@@ -3,10 +3,19 @@
 import Link from "next/link";
 import { FiImage } from "react-icons/fi";
 import { useCart } from "../context/CartContext";
+import { useCustomer } from "../context/CustomerContext";
+import { isProductDeliverableToLocation } from "../../lib/indian-regions.mjs";
 import styles from "./ProductCard.module.css";
 
 export default function ProductCard({ product }) {
   const { addItem, showCartAfterAdd } = useCart();
+  const { deliveryLocation } = useCustomer();
+  const locationCheck = isProductDeliverableToLocation(
+    product,
+    deliveryLocation?.pincode,
+    deliveryLocation?.state
+  );
+  const outOfRegion = !locationCheck.deliverable;
   const price = Number(product.price);
   const original = Number(product.oldPrice);
   const discount = original > price ? Math.round((original - price) / original * 100) : 0;
@@ -41,12 +50,16 @@ export default function ProductCard({ product }) {
         <div className={styles.prices}><strong>Rs. {format(price)}</strong>{discount > 0 && <del>Rs. {format(original)}</del>}</div>
         {product.inStock === false ? (
           <button type="button" className={styles.add} disabled>Sold Out</button>
+        ) : outOfRegion ? (
+          <button type="button" className={styles.add} disabled title={locationCheck.message || 'Out of your delivery region'}>
+            Out of Delivery Region
+          </button>
         ) : hasOptions ? (
           <Link href={`/product/${product.slug}`} className={styles.add}>
             {hasVariants ? "Select Options" : "Choose Color"}
           </Link>
         ) : (
-          <button type="button" className={styles.add} onClick={() => { addItem(product.slug); showCartAfterAdd(); }} aria-label={`Add ${product.title} to cart`}>
+          <button type="button" className={styles.add} onClick={() => { if (addItem(product.slug)) showCartAfterAdd(); }} aria-label={`Add ${product.title} to cart`}>
             Add to Cart
           </button>
         )}

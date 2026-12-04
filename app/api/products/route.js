@@ -6,6 +6,7 @@ import { uploadDataUrlToR2 } from '../../../lib/r2.mjs';
 import { parseProductReviews, validateProductReviewsInput } from '../../../lib/product-reviews.mjs';
 import { normalizeGstPercent } from '../../../lib/gst.mjs';
 import { parseSearchKeywords, validateSearchKeywordsInput } from '../../../lib/product-search.mjs';
+import { parseChargeMap } from '../../../lib/indian-regions.mjs';
 
 export const dynamic = 'force-dynamic';
 const authorized = isAdminRequest;
@@ -35,7 +36,24 @@ function publicProduct(product) {
   const productReviews = parseProductReviews(product.productReviews);
   const searchKeywords = parseSearchKeywords(product.searchKeywords);
   const gstPercent = normalizeGstPercent(product.gstPercent);
-  return { ...product, gstPercent, adeniumOptions, sizes, categoryIds, colors, productReviews, searchKeywords };
+  const stateDeliveryCharges = parseChargeMap(product.stateDeliveryCharges);
+  const pincodeDeliveryCharges = parseChargeMap(product.pincodeDeliveryCharges);
+  const deliveryCharge = product.deliveryCharge != null && Number.isFinite(Number(product.deliveryCharge))
+    ? Number(product.deliveryCharge)
+    : null;
+  return {
+    ...product,
+    gstPercent,
+    deliveryCharge,
+    stateDeliveryCharges,
+    pincodeDeliveryCharges,
+    adeniumOptions,
+    sizes,
+    categoryIds,
+    colors,
+    productReviews,
+    searchKeywords,
+  };
 }
 
 export async function GET(request) {
@@ -88,6 +106,20 @@ async function save(request, update) {
     if (data[key] != null && (typeof data[key] !== 'string' || data[key].length > 10000)) return NextResponse.json({ error: 'Product detail fields must be text under 10,000 characters.' }, { status: 400 });
   }
   if (data.deliveryPincodes && !/^\s*[1-9]\d{5}(?:\s*,\s*[1-9]\d{5})*\s*$/.test(data.deliveryPincodes)) return NextResponse.json({ error: 'Enter six-digit delivery pincodes separated by commas.' }, { status: 400 });
+  if (data.deliveryCharge != null && data.deliveryCharge !== '') {
+    const dc = Number(data.deliveryCharge);
+    if (!Number.isFinite(dc) || dc < 0 || dc > 100000) {
+      return NextResponse.json({ error: 'Delivery charge must be between ₹0 and ₹1,00,000.' }, { status: 400 });
+    }
+  }
+  if (data.pincodeDeliveryCharges !== undefined && data.pincodeDeliveryCharges !== null) {
+    const pinMap = parseChargeMap(data.pincodeDeliveryCharges);
+    for (const pinKey of Object.keys(pinMap)) {
+      if (!/^[1-9]\d{5}$/.test(pinKey)) {
+        return NextResponse.json({ error: `Invalid 6-digit pincode "${pinKey}" in pincode delivery charges.` }, { status: 400 });
+      }
+    }
+  }
   if (data.soldLast24Hours != null && data.soldLast24Hours !== '' && (!Number.isInteger(Number(data.soldLast24Hours)) || Number(data.soldLast24Hours) < 0 || Number(data.soldLast24Hours) > 1000000)) return NextResponse.json({ error: 'Enter a valid sold count, or leave it blank.' }, { status: 400 });
   if (data.demoMetrics != null && typeof data.demoMetrics !== 'boolean') return NextResponse.json({ error: 'Invalid demo statistics setting.' }, { status: 400 });
   let validatedKeywordsInput = null;
@@ -138,6 +170,17 @@ async function save(request, update) {
     const shippingScope = ['all_india', 'states', 'pincodes'].includes(data.shippingScope) ? data.shippingScope : 'all_india';
     const deliveryStates = typeof data.deliveryStates === 'string' ? data.deliveryStates.trim() || null : null;
     const deliveryPincodes = typeof data.deliveryPincodes === 'string' ? data.deliveryPincodes.trim() || null : null;
+    const deliveryCharge = data.deliveryCharge === undefined
+      ? (existing ? existing.deliveryCharge : null)
+      : (data.deliveryCharge === null || data.deliveryCharge === '' ? null : Math.round(Number(data.deliveryCharge) * 100) / 100);
+    const parsedStateCharges = data.stateDeliveryCharges !== undefined ? parseChargeMap(data.stateDeliveryCharges) : null;
+    const stateDeliveryChargesJson = data.stateDeliveryCharges === undefined
+      ? (existing ? existing.stateDeliveryCharges : null)
+      : (Object.keys(parsedStateCharges || {}).length > 0 ? JSON.stringify(parsedStateCharges) : null);
+    const parsedPinCharges = data.pincodeDeliveryCharges !== undefined ? parseChargeMap(data.pincodeDeliveryCharges) : null;
+    const pincodeDeliveryChargesJson = data.pincodeDeliveryCharges === undefined
+      ? (existing ? existing.pincodeDeliveryCharges : null)
+      : (Object.keys(parsedPinCharges || {}).length > 0 ? JSON.stringify(parsedPinCharges) : null);
 
     // Process multiple sizes with individual price and stock
     let adeniumOptionsJson = null;
@@ -265,6 +308,9 @@ async function save(request, update) {
       shippingScope,
       deliveryStates,
       deliveryPincodes,
+      deliveryCharge,
+      stateDeliveryCharges: stateDeliveryChargesJson,
+      pincodeDeliveryCharges: pincodeDeliveryChargesJson,
       price: String(Number(data.price)),
       oldPrice: data.oldPrice ? String(Number(data.oldPrice)) : null,
       gstPercent: data.gstPercent === undefined && existing

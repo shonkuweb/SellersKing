@@ -11,7 +11,8 @@ import { useCart } from "../../context/CartContext";
 import { useCustomer } from "../../context/CustomerContext";
 import ProductCard from "../../components/ProductCard";
 import PaymentMethods from "../../components/PaymentMethods";
-import { isProductDeliverableToLocation } from "../../../lib/indian-regions.mjs";
+import { getStateFromPincode, isProductDeliverableToLocation, isProductVisibleToLocation } from "../../../lib/indian-regions.mjs";
+import { resolveProductDeliveryPaise } from "../../../lib/shipping.mjs";
 import { getCategoryPath } from "../../../lib/category-tree.mjs";
 import styles from "./page.module.css";
 
@@ -35,7 +36,7 @@ export default function ProductPage() {
   const [showReviewModal, setShowReviewModal] = useState(false);
   const reviewDialogRef = useRef(null);
   const { addItem, products, productsLoading, productsError, showCartAfterAdd } = useCart();
-  const { customer } = useCustomer();
+  const { customer, deliveryLocation } = useCustomer();
   const product = products.find(item => item.slug === slug);
 
   useEffect(() => {
@@ -54,19 +55,25 @@ export default function ProductPage() {
       setSelectedColor(null);
     }
 
-    if (customer?.pincode && product) {
-      setPincode(customer.pincode);
-      const check = isProductDeliverableToLocation(product, customer.pincode);
+    const activePin = customer?.pincode || deliveryLocation?.pincode || '';
+    const activeState = customer?.state || deliveryLocation?.state || '';
+    if ((activePin || activeState) && product) {
+      if (activePin) setPincode(activePin);
+      const check = isProductDeliverableToLocation(product, activePin, activeState);
       if (check.deliverable) {
-        setDeliveryMessage(`✓ Available for delivery to your registered location (${customer.pincode}${customer.state ? `, ${customer.state}` : ''})!`);
+        const feePaise = resolveProductDeliveryPaise(product, activePin, activeState);
+        const feeText = feePaise !== null
+          ? (feePaise === 0 ? ' (Delivery: FREE)' : ` (Delivery charge: ₹${(feePaise / 100).toLocaleString('en-IN')})`)
+          : '';
+        setDeliveryMessage(`✓ Available for delivery to ${activePin || activeState}${activePin && activeState ? `, ${activeState}` : ''}!${feeText}`);
       } else {
-        setDeliveryMessage(`⚠️ Not deliverable to your registered location (${customer.pincode}${customer.state ? `, ${customer.state}` : ''}). ${check.message || ''}`);
+        setDeliveryMessage(`⚠️ ${check.message || 'Out of your delivery region.'}`);
       }
     } else {
       setPincode('');
       setDeliveryMessage('');
     }
-  }, [slug, customer, product]);
+  }, [slug, customer, deliveryLocation, product]);
 
   useEffect(() => {
     const dialog = reviewDialogRef.current;
@@ -92,7 +99,9 @@ export default function ProductPage() {
   const categoryPath = getCategoryPath(product.categoryId, categories);
   const discount = Number(product.oldPrice) > Number(product.price) ? Math.round((Number(product.oldPrice) - Number(product.price)) / Number(product.oldPrice) * 100) : 0;
   const variants = Object.entries(product.adeniumOptions || {}).filter(([, price]) => price !== '' && price != null);
-  const related = products.filter(item => item.categoryId === product.categoryId && item.id !== product.id).slice(0, 4);
+  const related = products
+    .filter(item => item.categoryId === product.categoryId && item.id !== product.id && isProductVisibleToLocation(item, deliveryLocation))
+    .slice(0, 4);
   const rating = product.demoMetrics ? 4.4 : Number(product.rating);
   const reviewCount = product.demoMetrics ? 110 : product.reviews;
   const colors = Array.isArray(product.colors) ? product.colors : [];
@@ -160,10 +169,12 @@ export default function ProductPage() {
         return false;
       }
     }
-    if (pincode && /^[1-9][0-9]{5}$/.test(pincode)) {
-      const check = isProductDeliverableToLocation(product, pincode);
+    const activePin = (pincode && /^[1-9][0-9]{5}$/.test(pincode) ? pincode : deliveryLocation?.pincode) || '';
+    const activeState = (activePin ? getStateFromPincode(activePin) : null) || deliveryLocation?.state || '';
+    if (activePin || activeState) {
+      const check = isProductDeliverableToLocation(product, activePin, activeState);
       if (!check.deliverable) {
-        setPurchaseError(check.message || `This product cannot be delivered to ${pincode}.`);
+        setPurchaseError(check.message || 'Out of your delivery region.');
         return false;
       }
     }
@@ -183,11 +194,16 @@ export default function ProductPage() {
   const checkDelivery = event => {
     event.preventDefault();
     if (!product.inStock) { setDeliveryMessage('This product is currently sold out.'); return; }
-    const check = isProductDeliverableToLocation(product, pincode);
+    const detectedState = getStateFromPincode(pincode);
+    const check = isProductDeliverableToLocation(product, pincode, detectedState);
     if (!check.deliverable) {
-      setDeliveryMessage(check.message || `Delivery to pincode ${pincode} is not available for this product.`);
+      setDeliveryMessage(check.message || `Out of your delivery region (${pincode}).`);
     } else {
-      setDeliveryMessage(`✓ Delivery is available to pincode ${pincode}!${product.deliveryNote ? ` ${product.deliveryNote}` : ''}`);
+      const feePaise = resolveProductDeliveryPaise(product, pincode, detectedState);
+      const feeNote = feePaise !== null
+        ? (feePaise === 0 ? ' · Delivery: FREE' : ` · Delivery fee: ₹${(feePaise / 100).toLocaleString('en-IN')}`)
+        : '';
+      setDeliveryMessage(`✓ Delivery available to ${pincode}${detectedState ? ` (${detectedState})` : ''}${feeNote}!${product.deliveryNote ? ` ${product.deliveryNote}` : ''}`);
     }
   };
 
