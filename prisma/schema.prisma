@@ -19,7 +19,10 @@ model Product {
   id             String  @id @default(uuid())
   slug           String  @unique
   title          String
+  brandName      String?
+  searchKeywords String? // Stored as JSON string array of up to 10 search keywords
   price          String
+  gstPercent     Float   @default(0)
   order          Int     @default(0)
   description    String?
   size           String?
@@ -42,6 +45,7 @@ model Product {
   reviews        Int     @default(0)
   adeniumOptions String? // Stored as JSON string
   colors         String? // Stored as JSON string array of colors with photos
+  productReviews String? // Stored as JSON string array of real review photos and texts
   categoryId     String?
   category       Category? @relation("PrimaryCategory", fields: [categoryId], references: [id], onDelete: SetNull)
   categoryIds    String? // Stored as JSON string array e.g. '["id1","id2"]'

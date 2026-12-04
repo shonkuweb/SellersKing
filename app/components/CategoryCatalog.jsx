@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 import ShopByCategory from "./ShopByCategory";
 import ProductCard from "./ProductCard";
 import { getCategoryAndDescendantIds, getCategoryPath } from "../../lib/category-tree.mjs";
+import { productMatchesSearch } from "../../lib/product-search.mjs";
 import styles from "./CategoryCatalog.module.css";
 
 export default function CategoryCatalog({ categories, products, loading, error, categorySlug, searchQuery = "" }) {
@@ -18,7 +19,7 @@ export default function CategoryCatalog({ categories, products, loading, error, 
   if (categorySlug && !current) return <section id="shop" className={styles.message}><h1>Category unavailable</h1><Link href="/">Back to store</Link></section>;
 
   const matchingProducts = products.filter(product =>
-    product.title.toLowerCase().includes(searchQuery.toLowerCase().trim())
+    productMatchesSearch(product, searchQuery)
   );
 
   // Check if current category has child subcategories

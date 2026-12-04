@@ -11,6 +11,7 @@ import { useStoreSettings } from "../context/StoreSettingsContext";
 import { deliveryPaise, FREE_DELIVERY_THRESHOLD } from "../../lib/shipping.mjs";
 import { checkoutPost, loadRazorpay } from "../../lib/razorpay-checkout";
 import { calculateDiscount } from "../../lib/discounts.mjs";
+import { lineGstPaise, normalizeGstPercent, summarizeOrderGst } from "../../lib/gst.mjs";
 import DiscountNudgeBanner from "../components/DiscountNudgeBanner";
 import styles from "./page.module.css";
 
@@ -39,12 +40,20 @@ export default function CheckoutPage() {
   const [testMode, setTestMode] = useState(false);
   const attempt = useRef(null);
   const subtotal = items.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.qty, 0);
+  const { totalGstPaise: totalGst, breakdown: gstBreakdown } = summarizeOrderGst(
+    items.map(item => ({
+      qty: item.qty,
+      unitAmount: Math.round(Number(item.price) * 100),
+      gstPercent: normalizeGstPercent(item.gstPercent),
+      gstAmount: lineGstPaise(Math.round(Number(item.price) * 100), item.qty, item.gstPercent),
+    }))
+  );
   const discountRule = offersSettings?.discountRule;
   const subtotalRupees = Math.floor(subtotal / 100);
   const discountRupees = calculateDiscount(subtotalRupees, discountRule);
   const discountPaise = discountRupees * 100;
   const shipping = deliveryPaise(subtotal, deliverySettings);
-  const total = Math.max(100, subtotal - discountPaise + shipping);
+  const total = Math.max(100, subtotal - discountPaise + totalGst + shipping);
 
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
@@ -195,7 +204,26 @@ export default function CheckoutPage() {
                     <DiscountNudgeBanner subtotal={subtotal} />
                   </div>
                 )}
-                {!items.length ? <p className={styles.empty}>Your cart is empty. <Link href="/">Browse products</Link></p> : items.map(item => <div className={styles.line} key={JSON.stringify([item.slug, item.variant, item.color])}>{item.image && <img src={item.image} alt="" />}<div><strong>{item.title}</strong><span>{item.variant ? `Size: ${item.variant} · ` : ''}{item.color ? `Color: ${item.color} · ` : ''}Qty: {item.qty}</span></div><strong>₹{money(Math.round(Number(item.price) * 100) * item.qty)}</strong></div>)}
+                {!items.length ? <p className={styles.empty}>Your cart is empty. <Link href="/">Browse products</Link></p> : items.map(item => {
+                  const itemRate = normalizeGstPercent(item.gstPercent);
+                  const itemBase = Math.round(Number(item.price) * 100) * item.qty;
+                  const itemGst = lineGstPaise(Math.round(Number(item.price) * 100), item.qty, itemRate);
+                  return (
+                    <div className={styles.line} key={JSON.stringify([item.slug, item.variant, item.color])}>
+                      {item.image && <img src={item.image} alt="" />}
+                      <div>
+                        <strong>{item.title}</strong>
+                        <span>
+                          {item.variant ? `Size: ${item.variant} · ` : ''}
+                          {item.color ? `Color: ${item.color} · ` : ''}
+                          Qty: {item.qty}
+                          {itemRate > 0 ? ` · GST ${itemRate}% (+₹${money(itemGst)})` : ''}
+                        </span>
+                      </div>
+                      <strong>₹{money(itemBase)}</strong>
+                    </div>
+                  );
+                })}
                 {/* Affiliate Coupon Input */}
                 <div className={styles.couponSection}>
                   <div className={styles.couponInputRow}>
@@ -224,7 +252,15 @@ export default function CheckoutPage() {
                 </div>
 
                 <div className={styles.totals}>
-                  <p><span>Items</span><strong>₹{money(subtotal)}</strong></p>
+                  <p><span>Items subtotal</span><strong>₹{money(subtotal)}</strong></p>
+                  {totalGst > 0 && (
+                    <p>
+                      <span>
+                        GST ({gstBreakdown.map(g => `${g.rate}%`).join(' + ')})
+                      </span>
+                      <strong>+₹{money(totalGst)}</strong>
+                    </p>
+                  )}
                   {discountPaise > 0 && (
                     <p style={{ color: '#16a34a' }}><span>Discount ({discountRule?.title || 'Offer'})</span><strong>-₹{money(discountPaise)}</strong></p>
                   )}

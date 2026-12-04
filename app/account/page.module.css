@@ -277,6 +277,38 @@
   background: #165622;
 }
 
+.orderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.invoiceDownloadLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.invoiceDownloadLink:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
+.invoiceDownloadLink:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .emptyOrders {
   background: #ffffff;
   border: 1px dashed #cbd5e1;

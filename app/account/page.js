@@ -7,6 +7,7 @@ import {
   FiArrowRight,
   FiAward,
   FiCheckCircle,
+  FiDownload,
   FiGrid,
   FiLogOut,
   FiMapPin,
@@ -26,6 +27,7 @@ export default function AccountPage() {
   const { customer, isAuthenticated, isLoading, logout } = useCustomer();
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [downloadingOrderId, setDownloadingOrderId] = useState(null);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -70,6 +72,31 @@ export default function AccountPage() {
   const handleLogout = async () => {
     await logout();
     router.push("/");
+  };
+
+  const handleDownloadInvoice = async (order) => {
+    if (!order?.id || downloadingOrderId) return;
+    setDownloadingOrderId(order.id);
+    try {
+      const response = await fetch(`/api/customer/orders/${encodeURIComponent(order.id)}/invoice`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) return;
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `INV-${order.reference}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      console.error("Failed to download order invoice:", err);
+    } finally {
+      setDownloadingOrderId(null);
+    }
   };
 
   const initial = (customer.name ? customer.name[0] : customer.phone[0] || 'U').toUpperCase();
@@ -232,13 +259,26 @@ export default function AccountPage() {
                 <div className={styles.orderTotal}>
                   <span>Total: ₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
-                <Link
-                  href={`/track-order?trackingId=${encodeURIComponent(order.reference)}`}
-                  className={styles.trackOrderLink}
-                >
-                  <FiTruck />
-                  <span>Track Status</span>
-                </Link>
+                <div className={styles.orderActions}>
+                  {order.fulfillmentStatus === 'Delivered' && order.status === 'paid' && (
+                    <button
+                      type="button"
+                      className={styles.invoiceDownloadLink}
+                      disabled={downloadingOrderId === order.id}
+                      onClick={() => handleDownloadInvoice(order)}
+                    >
+                      <FiDownload />
+                      <span>{downloadingOrderId === order.id ? 'Preparing...' : 'Download Invoice'}</span>
+                    </button>
+                  )}
+                  <Link
+                    href={`/track-order?trackingId=${encodeURIComponent(order.reference)}`}
+                    className={styles.trackOrderLink}
+                  >
+                    <FiTruck />
+                    <span>Track Status</span>
+                  </Link>
+                </div>
               </div>
             </article>
           ))}

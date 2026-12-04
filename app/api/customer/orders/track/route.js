@@ -4,6 +4,7 @@ import { prisma } from '../../../../../lib/prisma';
 import { orderReference } from '../../../../../lib/order-reference.mjs';
 import { orderStageIndex, orderStages } from '../../../../../lib/order-status.mjs';
 import { normalizePhone } from '../../../../../lib/customer-auth.mjs';
+import { summarizeOrderGst } from '../../../../../lib/gst.mjs';
 
 export async function POST(request) {
   try {
@@ -75,6 +76,8 @@ export async function POST(request) {
     }
 
     const currentStageIndex = orderStageIndex(order.fulfillmentStatus);
+    const { totalGstPaise } = summarizeOrderGst(items);
+    const discountPaise = Math.max(0, order.subtotal + totalGstPaise + order.shipping - order.total);
 
     return NextResponse.json({
       success: true,
@@ -93,6 +96,8 @@ export async function POST(request) {
         pincode: order.pincode,
         items,
         subtotal: order.subtotal / 100,
+        totalGst: totalGstPaise / 100,
+        discount: discountPaise / 100,
         shipping: order.shipping / 100,
         total: order.total / 100,
         paymentMode: order.paymentMode,

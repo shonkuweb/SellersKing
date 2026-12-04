@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../../../lib/prisma';
 import { isAdminRequest } from '../../../lib/admin-session.mjs';
 import { uploadDataUrlToR2 } from '../../../lib/r2.mjs';
+import { parseProductReviews, validateProductReviewsInput } from '../../../lib/product-reviews.mjs';
+import { normalizeGstPercent } from '../../../lib/gst.mjs';
+import { parseSearchKeywords, validateSearchKeywordsInput } from '../../../lib/product-search.mjs';
 
 export const dynamic = 'force-dynamic';
 const authorized = isAdminRequest;
@@ -29,7 +32,10 @@ function publicProduct(product) {
   let colors = [];
   try { colors = product.colors ? JSON.parse(product.colors) : []; } catch {}
   if (!Array.isArray(colors)) colors = [];
-  return { ...product, adeniumOptions, sizes, categoryIds, colors };
+  const productReviews = parseProductReviews(product.productReviews);
+  const searchKeywords = parseSearchKeywords(product.searchKeywords);
+  const gstPercent = normalizeGstPercent(product.gstPercent);
+  return { ...product, gstPercent, adeniumOptions, sizes, categoryIds, colors, productReviews, searchKeywords };
 }
 
 export async function GET(request) {
@@ -57,6 +63,15 @@ async function save(request, update) {
   if (typeof data.title !== 'string' || !data.title.trim() || data.title.trim().length > 120) return NextResponse.json({ error: 'Enter a product name between 1 and 120 characters.' }, { status: 400 });
   if (!money(String(data.price ?? ''))) return NextResponse.json({ error: 'Enter a valid price with up to two decimal places.' }, { status: 400 });
   if (data.oldPrice != null && data.oldPrice !== '' && (!money(String(data.oldPrice)) || Number(data.oldPrice) <= Number(data.price))) return NextResponse.json({ error: 'Original price must be greater than the selling price.' }, { status: 400 });
+  if (data.brandName != null && (typeof data.brandName !== 'string' || data.brandName.trim().length > 100)) {
+    return NextResponse.json({ error: 'Brand name must be under 100 characters.' }, { status: 400 });
+  }
+  if (data.gstPercent != null && data.gstPercent !== '') {
+    const gstNum = Number(data.gstPercent);
+    if (!Number.isFinite(gstNum) || gstNum < 0 || gstNum > 100) {
+      return NextResponse.json({ error: 'GST percentage must be a valid number between 0 and 100.' }, { status: 400 });
+    }
+  }
   let categoryIds = Array.isArray(data.categoryIds)
     ? data.categoryIds.map(String).filter(Boolean)
     : data.categoryId ? [String(data.categoryId).trim()].filter(Boolean) : [];
@@ -75,6 +90,25 @@ async function save(request, update) {
   if (data.deliveryPincodes && !/^\s*[1-9]\d{5}(?:\s*,\s*[1-9]\d{5})*\s*$/.test(data.deliveryPincodes)) return NextResponse.json({ error: 'Enter six-digit delivery pincodes separated by commas.' }, { status: 400 });
   if (data.soldLast24Hours != null && data.soldLast24Hours !== '' && (!Number.isInteger(Number(data.soldLast24Hours)) || Number(data.soldLast24Hours) < 0 || Number(data.soldLast24Hours) > 1000000)) return NextResponse.json({ error: 'Enter a valid sold count, or leave it blank.' }, { status: 400 });
   if (data.demoMetrics != null && typeof data.demoMetrics !== 'boolean') return NextResponse.json({ error: 'Invalid demo statistics setting.' }, { status: 400 });
+  let validatedKeywordsInput = null;
+  if (data.searchKeywords !== undefined) {
+    try {
+      validatedKeywordsInput = validateSearchKeywordsInput(data.searchKeywords);
+    } catch (err) {
+      return NextResponse.json({ error: err.message || 'Invalid search keywords.' }, { status: 400 });
+    }
+  }
+  let validatedReviewsInput = null;
+  if (data.productReviews !== undefined) {
+    try {
+      const parsedRaw = typeof data.productReviews === 'string'
+        ? (data.productReviews.trim() ? JSON.parse(data.productReviews) : [])
+        : data.productReviews;
+      validatedReviewsInput = validateProductReviewsInput(parsedRaw);
+    } catch (err) {
+      return NextResponse.json({ error: err.message || 'Invalid product reviews data.' }, { status: 400 });
+    }
+  }
   try {
     const validCategories = await prisma.category.findMany({ where: { id: { in: categoryIds } } });
     if (!validCategories.length) return NextResponse.json({ error: 'This category no longer exists. Choose another category.' }, { status: 400 });
@@ -175,6 +209,31 @@ async function save(request, update) {
       colorsJson = data.colors.trim();
     }
 
+    // Process product reviews (real product images and review verification texts)
+    let productReviewsJson = null;
+    if (validatedReviewsInput !== null) {
+      const processedReviews = [];
+      for (let i = 0; i < validatedReviewsInput.length; i++) {
+        const rev = validatedReviewsInput[i];
+        let reviewImg = rev.image;
+        if (reviewImg && reviewImg.startsWith('data:image/')) {
+          try {
+            reviewImg = await uploadDataUrlToR2(reviewImg, 'sellersking/products/reviews', `${baseSlug}-review-${i + 1}`);
+          } catch (err) {
+            console.warn(`R2 upload failed for product review ${i + 1}:`, err);
+          }
+        }
+        processedReviews.push({
+          id: rev.id,
+          image: reviewImg || null,
+          text: rev.text,
+        });
+      }
+      if (processedReviews.length > 0) {
+        productReviewsJson = JSON.stringify(processedReviews);
+      }
+    }
+
     let order = 0;
     if (!update) {
       if (typeof data.order === 'number' && Number.isFinite(data.order)) {
@@ -194,6 +253,12 @@ async function save(request, update) {
 
     const fields = {
       title,
+      brandName: data.brandName === undefined && existing
+        ? existing.brandName
+        : (typeof data.brandName === 'string' && data.brandName.trim() ? data.brandName.trim().slice(0, 100) : null),
+      searchKeywords: validatedKeywordsInput !== null
+        ? (validatedKeywordsInput.length > 0 ? JSON.stringify(validatedKeywordsInput) : null)
+        : (existing ? existing.searchKeywords : null),
       order,
       categoryId: primaryCategoryId,
       categoryIds: JSON.stringify(categoryIds),
@@ -202,6 +267,9 @@ async function save(request, update) {
       deliveryPincodes,
       price: String(Number(data.price)),
       oldPrice: data.oldPrice ? String(Number(data.oldPrice)) : null,
+      gstPercent: data.gstPercent === undefined && existing
+        ? normalizeGstPercent(existing.gstPercent)
+        : normalizeGstPercent(data.gstPercent),
       size: computedSizeStr || (data.size !== undefined ? sizeValue : (existing ? existing.size : null)),
       adeniumOptions: data.sizes !== undefined || data.adeniumOptions !== undefined
         ? adeniumOptionsJson
@@ -209,6 +277,9 @@ async function save(request, update) {
       colors: data.colors !== undefined
         ? colorsJson
         : (existing ? existing.colors : null),
+      productReviews: data.productReviews !== undefined
+        ? productReviewsJson
+        : (existing ? existing.productReviews : null),
       description: data.description?.trim() || null, image: imageUrl, image2: imageUrl2,
       inStock: data.inStock !== false, isPublished: data.isPublished !== false,
     };

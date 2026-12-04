@@ -4,6 +4,7 @@ import { prisma } from '../../../../lib/prisma';
 import { orderReference } from '../../../../lib/order-reference.mjs';
 import { orderStageIndex } from '../../../../lib/order-status.mjs';
 import { normalizePhone } from '../../../../lib/customer-auth.mjs';
+import { summarizeOrderGst } from '../../../../lib/gst.mjs';
 
 export async function GET(request) {
   try {
@@ -47,6 +48,9 @@ export async function GET(request) {
         items = [];
       }
 
+      const { totalGstPaise } = summarizeOrderGst(items);
+      const discountPaise = Math.max(0, order.subtotal + totalGstPaise + order.shipping - order.total);
+
       return {
         id: order.id,
         orderNumber: order.orderNumber,
@@ -61,6 +65,8 @@ export async function GET(request) {
         pincode: order.pincode,
         items,
         subtotal: order.subtotal / 100,
+        totalGst: totalGstPaise / 100,
+        discount: discountPaise / 100,
         shipping: order.shipping / 100,
         total: order.total / 100,
         paidAt: order.paidAt,

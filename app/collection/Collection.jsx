@@ -7,6 +7,7 @@ import { useCart } from "../context/CartContext";
 import { useCategoryCatalog } from "../hooks/useCategories";
 import { useStoreSearch } from "../components/StoreShell";
 import { buildCategoryTree, flattenCategoryTree, getCategoryAndDescendantIds } from "../../lib/category-tree.mjs";
+import { productMatchesSearch } from "../../lib/product-search.mjs";
 import styles from "./page.module.css";
 
 function getProductCategoryIds(product) {
@@ -84,7 +85,7 @@ export default function Collection() {
         const matchesCat = prodCatIds.some(id => allowedIds.has(id));
         if (!matchesCat) return false;
       }
-      if (query && !product.title.toLowerCase().includes(query)) {
+      if (query && !productMatchesSearch(product, query)) {
         return false;
       }
       return true;

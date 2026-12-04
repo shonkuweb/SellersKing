@@ -6,6 +6,7 @@ import { useCart } from "../context/CartContext";
 import { useStoreSettings } from "../context/StoreSettingsContext";
 import DiscountNudgeBanner from "./DiscountNudgeBanner";
 import { calculateDiscount } from "../../lib/discounts.mjs";
+import { lineGstPaise, normalizeGstPercent } from "../../lib/gst.mjs";
 
 export default function CartSidebar() {
   const { items: cartItems, updateQty, removeItem, isSidebarOpen, setIsSidebarOpen } = useCart();
@@ -17,14 +18,20 @@ export default function CartSidebar() {
   };
 
   const itemCount = cartItems.reduce((sum, i) => sum + i.qty, 0);
-  const subtotal = cartItems.reduce((sum, i) => sum + toAmount(i.price) * i.qty, 0);
+  const subtotalPaise = cartItems.reduce((sum, i) => sum + Math.round(toAmount(i.price) * 100) * i.qty, 0);
+  const totalGstPaise = cartItems.reduce((sum, i) => {
+    const unitAmount = Math.round(toAmount(i.price) * 100);
+    return sum + lineGstPaise(unitAmount, i.qty, i.gstPercent);
+  }, 0);
+  const subtotal = subtotalPaise / 100;
+  const totalGstRupees = totalGstPaise / 100;
   const threshold = deliverySettings?.freeDeliveryThreshold ?? 3999;
   const progressPercent = threshold > 0 ? Math.min(100, Math.round((subtotal / threshold) * 100)) : 100;
   const isFreeDelivery = threshold > 0 && subtotal >= threshold;
 
   const discountRule = offersSettings?.discountRule;
   const discountRupees = calculateDiscount(subtotal, discountRule);
-  const estimatedTotal = Math.max(0, subtotal - discountRupees);
+  const estimatedTotal = Math.max(0, subtotal - discountRupees + totalGstRupees);
 
   return (
     <>
@@ -128,6 +135,9 @@ export default function CartSidebar() {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '4px' }}>
                       {item.variant && <span className="cart-item-variant">Size: {item.variant}</span>}
                       {item.color && <span className="cart-item-variant">Color: {item.color}</span>}
+                      {normalizeGstPercent(item.gstPercent) > 0 && (
+                        <span className="cart-item-variant">GST: {normalizeGstPercent(item.gstPercent)}%</span>
+                      )}
                     </div>
                     <div className="cart-item-bottom">
                       <strong className="cart-item-price">₹{toAmount(item.price).toLocaleString('en-IN')}</strong>
@@ -163,13 +173,19 @@ export default function CartSidebar() {
               <span className="cart-subtotal-label">Subtotal</span>
               <strong className="cart-subtotal-val">₹{subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </div>
+            {totalGstRupees > 0 && (
+              <div className="cart-subtotal-row">
+                <span className="cart-subtotal-label">Estimated GST</span>
+                <strong className="cart-subtotal-val">+₹{totalGstRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+              </div>
+            )}
             {discountRupees > 0 && (
               <div className="cart-subtotal-row" style={{ color: '#16a34a' }}>
                 <span className="cart-subtotal-label">Discount ({discountRule?.title || 'Offer'})</span>
                 <strong className="cart-subtotal-val">-₹{discountRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </div>
             )}
-            {discountRupees > 0 && (
+            {(discountRupees > 0 || totalGstRupees > 0) && (
               <div className="cart-subtotal-row" style={{ fontWeight: 700, fontSize: '1.05rem', borderTop: '1px dashed #e2e8f0', paddingTop: '0.4rem', marginTop: '0.2rem' }}>
                 <span className="cart-subtotal-label">Estimated Total</span>
                 <strong className="cart-subtotal-val">₹{estimatedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>

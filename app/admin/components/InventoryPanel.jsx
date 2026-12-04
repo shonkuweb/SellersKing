@@ -22,11 +22,16 @@ import { MdDragIndicator } from "react-icons/md";
 import { useCategories } from "../../hooks/useCategories";
 import { buildCategoryTree, flattenCategoryTree } from "../../../lib/category-tree.mjs";
 import { INDIAN_STATES } from "../../../lib/indian-regions.mjs";
+import { DEFAULT_PRODUCT_HIGHLIGHTS, HIGHLIGHT_FIELD_META } from "../../../lib/product-highlights.mjs";
+import { parseProductReviews } from "../../../lib/product-reviews.mjs";
+import { MAX_SEARCH_KEYWORDS, parseSearchKeywords, productMatchesSearch } from "../../../lib/product-search.mjs";
 import styles from "./CategoriesPanel.module.css";
 import invStyles from "./InventoryPanel.module.css";
 
 const blank = {
   title: "",
+  brandName: "",
+  searchKeywords: [],
   categoryId: "",
   categoryIds: [],
   shippingScope: "all_india",
@@ -34,9 +39,11 @@ const blank = {
   deliveryPincodes: "",
   price: "",
   oldPrice: "",
+  gstPercent: "0",
   size: "",
   sizes: [],
   colors: [],
+  productReviews: [],
   description: "",
   image: "",
   image2: "",
@@ -73,11 +80,36 @@ export default function InventoryPanel() {
   const [dragOverProdId, setDragOverProdId] = useState(null);
   const [dropPosition, setDropPosition] = useState(null); // 'before' | 'after'
   const [reordering, setReordering] = useState(false);
+  const [highlightOptions, setHighlightOptions] = useState(DEFAULT_PRODUCT_HIGHLIGHTS);
+  const [brandOptions, setBrandOptions] = useState([]);
+  const [keywordDraft, setKeywordDraft] = useState("");
 
   const fileRef = useRef(null);
   const fileRef2 = useRef(null);
   const nameRef = useRef(null);
   const imageVersion = useRef(0);
+
+  const loadHighlightOptions = async () => {
+    try {
+      const response = await fetch("/api/store-settings/product-highlights", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data && typeof data === "object") {
+        setHighlightOptions(data);
+      }
+    } catch {}
+  };
+
+  const loadBrandOptions = async () => {
+    try {
+      const response = await fetch("/api/store-settings/brands", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data && Array.isArray(data.brands)) {
+        setBrandOptions(data.brands);
+      }
+    } catch {}
+  };
 
   const load = async () => {
     setLoading(true);
@@ -91,11 +123,27 @@ export default function InventoryPanel() {
     finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    loadHighlightOptions();
+    loadBrandOptions();
+    if (typeof BroadcastChannel === "undefined") return undefined;
+    const channel = new BroadcastChannel("store-settings");
+    channel.onmessage = (event) => {
+      if (event.data === "product-highlights-updated") {
+        loadHighlightOptions();
+      } else if (event.data === "brands-updated") {
+        loadBrandOptions();
+      }
+    };
+    return () => channel.close();
+  }, []);
   useEffect(() => { if (form) nameRef.current?.focus(); }, [form?.id, form === null]);
 
   const openForm = product => {
     imageVersion.current++;
+    loadHighlightOptions();
+    loadBrandOptions();
     let catIds = [];
     let parsedSizes = [];
     let parsedColors = [];
@@ -150,23 +198,33 @@ export default function InventoryPanel() {
         } catch {}
       }
     }
+    const parsedReviews = product ? parseProductReviews(product.productReviews) : [];
+    const initialReviews = parsedReviews.length
+      ? parsedReviews
+      : [{ id: String(Date.now()), image: "", text: "" }];
+
     setForm(product ? {
       ...blank,
       ...product,
       sizes: parsedSizes,
       colors: parsedColors,
+      productReviews: initialReviews,
+      brandName: product.brandName || "",
+      searchKeywords: parseSearchKeywords(product.searchKeywords),
       categoryIds: catIds,
       categoryId: product.categoryId || catIds[0] || "",
       shippingScope: product.shippingScope || (product.deliveryPincodes ? "pincodes" : "all_india"),
       deliveryStates: product.deliveryStates || "",
       deliveryPincodes: product.deliveryPincodes || "",
       oldPrice: product.oldPrice || "",
+      gstPercent: product.gstPercent != null ? String(product.gstPercent) : "0",
       image: product.image || "",
       image2: product.image2 || "",
       description: product.description || "",
       size: product.size || "",
       ...Object.fromEntries(["plantCare", "deliveryReturns", "deliveryNote", "replacementInfo", "deliveryInfo", "supportInfo", "packagingInfo", "soldLast24Hours"].map(key => [key, product[key] ?? ""]))
-    } : { ...blank });
+    } : { ...blank, productReviews: [{ id: String(Date.now()), image: "", text: "" }] });
+    setKeywordDraft("");
     setError(""); setNotice(""); setProcessing(false);
   };
 
@@ -260,9 +318,101 @@ export default function InventoryPanel() {
     }
   };
 
+  const handleAddReviewRow = () => {
+    setForm(current => ({
+      ...current,
+      productReviews: [
+        ...(current?.productReviews || []),
+        { id: String(Date.now() + Math.random()), image: "", text: "" },
+      ],
+    }));
+  };
+
+  const handleRemoveReviewRow = (index) => {
+    setForm(current => {
+      const existing = current?.productReviews || [];
+      if (existing.length <= 1) {
+        return {
+          ...current,
+          productReviews: [{ id: String(Date.now()), image: "", text: "" }],
+        };
+      }
+      return {
+        ...current,
+        productReviews: existing.filter((_, i) => i !== index),
+      };
+    });
+  };
+
+  const handleReviewChange = (index, field, value) => {
+    setForm(current => ({
+      ...current,
+      productReviews: (current?.productReviews || []).map((item, i) =>
+        i === index ? { ...item, [field]: value } : item
+      ),
+    }));
+  };
+
+  const handleReviewImageUpload = async (index, file) => {
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setError("Choose a JPG, PNG or WebP image for the product review photo.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Choose a product review image smaller than 10 MB.");
+      return;
+    }
+    setError("");
+    setProcessing(true);
+    try {
+      const compressed = await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1200, useWebWorker: true });
+      const dataUrl = await imageCompression.getDataUrlFromFile(compressed);
+      handleReviewChange(index, "image", dataUrl);
+    } catch {
+      setError("Unable to process product review image. Please try another photo.");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleAddKeywords = (rawText) => {
+    const incoming = String(rawText ?? keywordDraft)
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (!incoming.length) return;
+    setError("");
+    setForm(current => {
+      if (!current) return current;
+      const existing = Array.isArray(current.searchKeywords) ? [...current.searchKeywords] : [];
+      for (const kw of incoming) {
+        if (existing.some(item => item.toLowerCase() === kw.toLowerCase())) continue;
+        if (existing.length >= MAX_SEARCH_KEYWORDS) {
+          setError(`You can add up to ${MAX_SEARCH_KEYWORDS} search keywords per product.`);
+          break;
+        }
+        existing.push(kw.slice(0, 80));
+      }
+      return { ...current, searchKeywords: existing };
+    });
+    setKeywordDraft("");
+  };
+
+  const handleRemoveKeyword = (idx) => {
+    setForm(current => {
+      if (!current) return current;
+      return {
+        ...current,
+        searchKeywords: (current.searchKeywords || []).filter((_, i) => i !== idx),
+      };
+    });
+  };
+
   const close = () => {
     imageVersion.current++;
     setForm(null);
+    setKeywordDraft("");
     setProcessing(false);
     setError("");
     setIsDraggingPrimary(false);
@@ -317,8 +467,19 @@ export default function InventoryPanel() {
     setSaving(true);
     setError("");
     try {
+      const mergedKeywords = [...(form.searchKeywords || [])];
+      if (keywordDraft.trim()) {
+        for (const kw of keywordDraft.split(",").map(s => s.trim()).filter(Boolean)) {
+          if (mergedKeywords.some(item => item.toLowerCase() === kw.toLowerCase())) continue;
+          if (mergedKeywords.length >= MAX_SEARCH_KEYWORDS) {
+            throw new Error(`You can add up to ${MAX_SEARCH_KEYWORDS} search keywords per product.`);
+          }
+          mergedKeywords.push(kw.slice(0, 80));
+        }
+      }
       const payload = {
         ...form,
+        searchKeywords: mergedKeywords,
         categoryId: form.categoryId || form.categoryIds[0],
         categoryIds: form.categoryIds,
       };
@@ -497,7 +658,7 @@ export default function InventoryPanel() {
   const filteredProducts = products.filter(p => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      const titleMatch = p.title.toLowerCase().includes(q);
+      const titleMatch = productMatchesSearch(p, q);
       const catIds = Array.isArray(p.categoryIds) ? p.categoryIds : [p.categoryId].filter(Boolean);
       const catMatch = categories.some(c => catIds.includes(c.id) && c.name.toLowerCase().includes(q));
       if (!titleMatch && !catMatch) return false;
@@ -560,6 +721,96 @@ export default function InventoryPanel() {
               onChange={event => change("title", event.target.value)}
             />
 
+            <div>
+              <label className={styles.label} htmlFor="product-brand-name">Brand Name</label>
+              <select
+                className={styles.nameInput}
+                id="product-brand-name"
+                value={form.brandName || ""}
+                onChange={event => change("brandName", event.target.value)}
+              >
+                <option value="">-- Select Brand (optional) --</option>
+                {form.brandName && !brandOptions.includes(form.brandName) && (
+                  <option value={form.brandName}>{form.brandName} (Saved)</option>
+                )}
+                {brandOptions.map(brand => (
+                  <option key={brand} value={brand}>
+                    {brand}
+                  </option>
+                ))}
+              </select>
+              <p className={styles.hint}>
+                Manage brand names under Store Settings → Brand Names. Selected brand is highlighted beside the product name.
+              </p>
+            </div>
+
+            {/* Search Keywords (up to 10) */}
+            <div className={invStyles.keywordsSection}>
+              <div className={invStyles.keywordsHeader}>
+                <div>
+                  <label className={styles.label} htmlFor="product-search-keywords" style={{ marginBottom: 2 }}>
+                    Search Keywords (similar names customers might search)
+                  </label>
+                  <p className={styles.hint} style={{ margin: 0 }}>
+                    Add up to {MAX_SEARCH_KEYWORDS} alternative names, synonyms, or common spellings so users find this product easily.
+                  </p>
+                </div>
+                <span className={invStyles.sizeSectionBadge}>
+                  {(form.searchKeywords || []).length} / {MAX_SEARCH_KEYWORDS}
+                </span>
+              </div>
+
+              {(form.searchKeywords || []).length > 0 && (
+                <div className={invStyles.keywordsChipsWrap}>
+                  {form.searchKeywords.map((kw, idx) => (
+                    <span key={`${kw}-${idx}`} className={invStyles.keywordChip}>
+                      <span>{kw}</span>
+                      <button
+                        type="button"
+                        className={invStyles.keywordChipRemove}
+                        aria-label={`Remove keyword ${kw}`}
+                        onClick={() => handleRemoveKeyword(idx)}
+                      >
+                        <FiX aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className={invStyles.keywordInputRow}>
+                <input
+                  id="product-search-keywords"
+                  type="text"
+                  className={invStyles.keywordInput}
+                  value={keywordDraft}
+                  maxLength={80}
+                  disabled={(form.searchKeywords || []).length >= MAX_SEARCH_KEYWORDS}
+                  placeholder={
+                    (form.searchKeywords || []).length >= MAX_SEARCH_KEYWORDS
+                      ? "Maximum 10 keywords reached"
+                      : "e.g. earbuds, tws, wireless earphone, bluetooth (press Enter or Add)"
+                  }
+                  onChange={event => setKeywordDraft(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter" || event.key === ",") {
+                      event.preventDefault();
+                      handleAddKeywords();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={invStyles.btnAddSizeSecondary}
+                  disabled={!keywordDraft.trim() || (form.searchKeywords || []).length >= MAX_SEARCH_KEYWORDS}
+                  onClick={() => handleAddKeywords()}
+                >
+                  <FiPlus aria-hidden="true" />
+                  <span>Add Keyword</span>
+                </button>
+              </div>
+            </div>
+
             {/* Hierarchical Multi-Category Selector */}
             <label className={styles.label}>Category Assignment</label>
             <p className={styles.hint} style={{ marginTop: -4, marginBottom: 10 }}>
@@ -611,6 +862,24 @@ export default function InventoryPanel() {
                 <label className={styles.label} htmlFor="product-old-price">Original price (₹, optional)</label>
                 <input className={styles.nameInput} id="product-old-price" type="number" min="0" max="10000000" step="0.01" value={form.oldPrice} onChange={event => change("oldPrice", event.target.value)} placeholder="Before discount" />
               </div>
+            </div>
+
+            <div>
+              <label className={styles.label} htmlFor="product-gst-percent">GST (%)</label>
+              <input
+                className={styles.nameInput}
+                id="product-gst-percent"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={form.gstPercent ?? "0"}
+                onChange={event => change("gstPercent", event.target.value)}
+                placeholder="e.g. 0, 5, 12, 18, 28"
+              />
+              <p className={styles.hint}>
+                GST percentage charged on this product&apos;s price (enter 0 if GST-exempt). Applied per item in cart, checkout, and invoice PDF.
+              </p>
             </div>
 
             {/* Product Sizes & Multiple Variant Pricing */}
@@ -980,6 +1249,114 @@ export default function InventoryPanel() {
               </div>
             </div>
 
+            {/* Product Review Verification Images & Text */}
+            <div className={invStyles.reviewSectionContainer}>
+              <div className={invStyles.sizeSectionHeader}>
+                <div>
+                  <h4 className={invStyles.sizeSectionTitle}>
+                    <span>Product Review (Real Image &amp; Verification Text)</span>
+                    <span className={invStyles.sizeSectionBadge}>Customer Verification</span>
+                  </h4>
+                  <p className={invStyles.sizeSectionDesc}>
+                    Upload real photos and review text for this product. Customers can view these by clicking the &quot;Product Review&quot; button on the product details page.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={invStyles.btnAddSize}
+                  onClick={handleAddReviewRow}
+                  disabled={processing}
+                >
+                  <FiPlus aria-hidden="true" />
+                  <span>Add Review</span>
+                </button>
+              </div>
+
+              <div className={invStyles.reviewsList}>
+                {(form.productReviews || []).map((rev, index) => (
+                  <div key={rev.id || index} className={invStyles.reviewRow}>
+                    <div className={invStyles.reviewRowHead}>
+                      <strong>Review #{index + 1}</strong>
+                      {(rev.image || rev.text || (form.productReviews || []).length > 1) && (
+                        <button
+                          type="button"
+                          className={invStyles.btnRemoveSize}
+                          style={{ width: "auto", padding: "0 10px", fontSize: 12, gap: 5 }}
+                          onClick={() => handleRemoveReviewRow(index)}
+                          aria-label={`Remove product review ${index + 1}`}
+                        >
+                          <FiTrash2 aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className={invStyles.reviewRowGrid}>
+                      <div
+                        className={invStyles.reviewImageBox}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const file = e.dataTransfer.files?.[0];
+                          if (file) handleReviewImageUpload(index, file);
+                        }}
+                      >
+                        <div className={invStyles.reviewPreview}>
+                          {rev.image ? (
+                            <img src={rev.image} alt={`Product review preview ${index + 1}`} />
+                          ) : (
+                            <FiImage aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className={invStyles.reviewUploadActions}>
+                          <label htmlFor={`review-image-${rev.id || index}`} className={invStyles.btnUploadColorImg}>
+                            <FiUpload aria-hidden="true" />
+                            <span>{rev.image ? "Change Review Photo" : "Upload Review Photo"}</span>
+                          </label>
+                          <input
+                            id={`review-image-${rev.id || index}`}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            style={{ display: "none" }}
+                            disabled={processing}
+                            onChange={(e) => {
+                              handleReviewImageUpload(index, e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                          />
+                          <span className={invStyles.reviewUploadHint}>Drag &amp; drop or choose JPG/PNG/WebP</span>
+                          {rev.image && (
+                            <button
+                              type="button"
+                              className={invStyles.btnRemoveColorImg}
+                              onClick={() => handleReviewChange(index, "image", "")}
+                            >
+                              Remove photo
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className={invStyles.miniLabel} htmlFor={`review-text-${rev.id || index}`}>
+                          Product Review Text
+                        </label>
+                        <textarea
+                          id={`review-text-${rev.id || index}`}
+                          className={invStyles.reviewTextarea}
+                          rows={4}
+                          maxLength={2000}
+                          placeholder="Write genuine review details or verification notes about this real product photo..."
+                          value={rev.text || ""}
+                          onChange={(e) => handleReviewChange(index, "text", e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             {/* Delivery & Shipping Scope */}
             <h3 className={styles.fieldHeading}>Delivery & Shipping Scope</h3>
             <div className={invStyles.shippingScopeSelector}>
@@ -1085,18 +1462,37 @@ export default function InventoryPanel() {
 
             <h3 className={styles.fieldHeading}>Highlights below purchase buttons</h3>
             <div className={styles.formColumns}>
-              {[
-                ["replacementInfo", "Replacement", "e.g. 7-day replacement guarantee"],
-                ["deliveryInfo", "Delivery", "e.g. Ships across India in 3-5 days"],
-                ["supportInfo", "Support", "e.g. Dedicated WhatsApp customer support"],
-                ["packagingInfo", "Packaging", "e.g. 5-layer shockproof protective carton"],
-              ].map(([key, label, placeholder]) => (
-                <div key={key}>
-                  <label className={styles.label} htmlFor={`product-${key}`}>{label}</label>
-                  <input className={styles.nameInput} id={`product-${key}`} value={form[key] || ""} maxLength={10000} placeholder={placeholder} onChange={event => change(key, event.target.value)} />
-                </div>
-              ))}
+              {HIGHLIGHT_FIELD_META.map(({ key, label }) => {
+                const configured = Array.isArray(highlightOptions?.[key]) ? highlightOptions[key] : [];
+                const currentValue = typeof form[key] === "string" ? form[key] : "";
+                const hasLegacyValue = currentValue && !configured.includes(currentValue);
+
+                return (
+                  <div key={key}>
+                    <label className={styles.label} htmlFor={`product-${key}`}>{label}</label>
+                    <select
+                      className={styles.nameInput}
+                      id={`product-${key}`}
+                      value={currentValue}
+                      onChange={event => change(key, event.target.value)}
+                    >
+                      <option value="">-- Select {label} (optional) --</option>
+                      {hasLegacyValue && (
+                        <option value={currentValue}>{currentValue} (Saved)</option>
+                      )}
+                      {configured.map(optionText => (
+                        <option key={optionText} value={optionText}>
+                          {optionText}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
             </div>
+            <p className={styles.hint} style={{ marginTop: -8 }}>
+              Manage dropdown options under Store Settings → Product Highlights.
+            </p>
 
             <label className={styles.label} htmlFor="product-sold-count">Sold in last 24 hours (optional)</label>
             <input className={styles.nameInput} id="product-sold-count" type="number" min="0" max="1000000" step="1" value={form.soldLast24Hours ?? ""} onChange={event => change("soldLast24Hours", event.target.value)} placeholder="Enter count or leave blank" />

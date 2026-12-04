@@ -9,6 +9,7 @@ import {
   FiCheck,
   FiCheckCircle,
   FiClock,
+  FiDownload,
   FiLock,
   FiMapPin,
   FiPackage,
@@ -41,6 +42,8 @@ function TrackOrderContent() {
   const [recentOrders, setRecentOrders] = useState([]);
 
   const [trackingLoading, setTrackingLoading] = useState(false);
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
+  const [invoiceError, setInvoiceError] = useState("");
   const [error, setError] = useState("");
   const [orderData, setOrderData] = useState(null);
 
@@ -96,6 +99,7 @@ function TrackOrderContent() {
     }
 
     setError("");
+    setInvoiceError("");
     setTrackingLoading(true);
 
     try {
@@ -126,6 +130,37 @@ function TrackOrderContent() {
   const onSubmitForm = (e) => {
     e.preventDefault();
     handleTrack();
+  };
+
+  const handleDownloadInvoice = async () => {
+    if (!orderData?.id || downloadingInvoice) return;
+    setDownloadingInvoice(true);
+    setInvoiceError("");
+
+    try {
+      const response = await fetch(`/api/customer/orders/${encodeURIComponent(orderData.id)}/invoice`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Unable to download invoice PDF.");
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `INV-${orderData.reference}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setInvoiceError(err.message || "Unable to download invoice PDF.");
+    } finally {
+      setDownloadingInvoice(false);
+    }
   };
 
   if (isLoading) {
@@ -278,7 +313,7 @@ function TrackOrderContent() {
                 })} · Customer: <strong>{orderData.customerName}</strong>
               </p>
             </div>
-            <div>
+            <div className={styles.headerActions}>
               {orderData.fulfillmentStatus === "Delivered" ? (
                 <span className={styles.badgeDelivered}>
                   <FiCheckCircle /> Delivered
@@ -288,8 +323,32 @@ function TrackOrderContent() {
                   <FiClock /> {orderData.fulfillmentStatus || "Confirmed"}
                 </span>
               )}
+              {orderData.fulfillmentStatus === "Delivered" && orderData.status === "paid" && (
+                <button
+                  type="button"
+                  className={styles.invoiceDownloadBtn}
+                  onClick={handleDownloadInvoice}
+                  disabled={downloadingInvoice}
+                >
+                  <FiDownload aria-hidden="true" />
+                  <span>{downloadingInvoice ? "Preparing Invoice…" : "Download Invoice PDF"}</span>
+                </button>
+              )}
             </div>
           </div>
+
+          {invoiceError && (
+            <div className={styles.alertError} role="alert" style={{ marginTop: "14px", marginBottom: 0 }}>
+              <FiAlertCircle />
+              <span>{invoiceError}</span>
+            </div>
+          )}
+
+          {orderData.fulfillmentStatus !== "Delivered" && (
+            <p className={styles.invoicePendingNote}>
+              Your formatted one-page SellersKing invoice PDF will be available to download here once your order status is marked as <strong>Delivered</strong>.
+            </p>
+          )}
 
           {/* 5-Stage Stepper / Timeline */}
           <div className={styles.timelineSection}>
@@ -342,17 +401,40 @@ function TrackOrderContent() {
                 <span>Items Ordered ({orderData.items.reduce((s, i) => s + (i.qty || 1), 0)})</span>
               </h4>
               <div className={styles.itemList}>
-                {orderData.items.map((item, idx) => (
-                  <div key={idx} className={styles.itemRow}>
-                    <span>
-                      {item.title} {[item.variant ? `Size: ${item.variant}` : '', item.color ? `Color: ${item.color}` : ''].filter(Boolean).length ? `(${[item.variant ? `Size: ${item.variant}` : '', item.color ? `Color: ${item.color}` : ''].filter(Boolean).join(', ')})` : ''} × {item.qty}
-                    </span>
-                    <strong>₹{(Number(item.price) * item.qty).toLocaleString("en-IN")}</strong>
-                  </div>
-                ))}
+                {orderData.items.map((item, idx) => {
+                  const qty = item.qty || 1;
+                  const unitRupees = item.unitAmount != null ? item.unitAmount / 100 : Number(item.price || 0);
+                  const lineRupees = unitRupees * qty;
+                  const gstRate = Number(item.gstPercent) || 0;
+                  return (
+                    <div key={idx} className={styles.itemRow}>
+                      <span>
+                        {item.title} {[item.variant ? `Size: ${item.variant}` : '', item.color ? `Color: ${item.color}` : ''].filter(Boolean).length ? `(${[item.variant ? `Size: ${item.variant}` : '', item.color ? `Color: ${item.color}` : ''].filter(Boolean).join(', ')})` : ''} × {qty}
+                        {gstRate > 0 ? ` · GST ${gstRate}%` : ''}
+                      </span>
+                      <strong>₹{lineRupees.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                    </div>
+                  );
+                })}
                 <div className={styles.itemRow} style={{ borderTop: "1px dashed #e2e8f0", paddingTop: "6px", marginTop: "4px" }}>
+                  <span>Items Subtotal</span>
+                  <span>₹{Number(orderData.subtotal || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                {Number(orderData.totalGst) > 0 && (
+                  <div className={styles.itemRow}>
+                    <span>Total GST</span>
+                    <span>+₹{Number(orderData.totalGst).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                )}
+                {Number(orderData.discount) > 0 && (
+                  <div className={styles.itemRow} style={{ color: "#047857" }}>
+                    <span>Discount</span>
+                    <span>-₹{Number(orderData.discount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                )}
+                <div className={styles.itemRow}>
                   <span>Delivery Shipping</span>
-                  <span>{orderData.shipping === 0 ? "FREE" : `₹${orderData.shipping}`}</span>
+                  <span>{orderData.shipping === 0 ? "FREE" : `₹${Number(orderData.shipping).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</span>
                 </div>
                 <div className={styles.itemRow} style={{ fontWeight: 700, fontSize: "14px", color: "#111827" }}>
                   <span>Total Amount</span>

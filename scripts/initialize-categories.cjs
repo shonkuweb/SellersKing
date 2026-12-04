@@ -62,6 +62,10 @@ try {
         image2: 'TEXT',
         order: 'INTEGER NOT NULL DEFAULT 0',
         colors: 'TEXT',
+        productReviews: 'TEXT',
+        gstPercent: 'REAL DEFAULT 0',
+        brandName: 'TEXT',
+        searchKeywords: 'TEXT',
       };
       for (const [column, definition] of Object.entries(additions)) {
         if (!productColumns.some(existing => existing.name === column)) db.exec(`ALTER TABLE Product ADD COLUMN "${column}" ${definition}`);

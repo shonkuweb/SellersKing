@@ -125,7 +125,7 @@ export function CartProvider({ children }) {
             const col = product.colors.find(c => c.name.toLowerCase() === String(item.color).toLowerCase());
             if (col?.image) image = col.image;
           }
-          return { ...product, qty: item.qty, variant: item.variant, color: item.color, price, image };
+          return { ...product, qty: item.qty, variant: item.variant, color: item.color, price, image, gstPercent: Number(product.gstPercent) || 0 };
         })
         .filter(Boolean),
     [items, products]
