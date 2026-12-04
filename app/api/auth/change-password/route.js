@@ -1,54 +1,56 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/prisma';
-import crypto from 'crypto';
 import { isAdminRequest } from '../../../../lib/admin-session.mjs';
-
-function hashPassword(password) {
-  return crypto.createHash('sha256').update(password).digest('hex');
-}
+import {
+  ADMIN_PASSWORD_SETTING_KEY,
+  hashAdminPassword,
+  verifyAdminPassword,
+} from '../../../../lib/admin-password.mjs';
 
 export async function POST(request) {
   try {
-    // Check if the user is authenticated
-    if (!await isAdminRequest(request)) {
+    if (!(await isAdminRequest(request))) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
     const { currentPassword, newPassword } = await request.json();
-    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 200) return NextResponse.json({ success: false, message: 'New password must be between 6 and 200 characters.' }, { status: 400 });
+    if (
+      typeof currentPassword !== 'string' ||
+      typeof newPassword !== 'string' ||
+      newPassword.trim().length < 6 ||
+      newPassword.length > 200
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'New password must be between 6 and 200 characters.' },
+        { status: 400 }
+      );
+    }
 
     const passwordSetting = await prisma.settings.findUnique({
-      where: { key: 'admin_password' }
+      where: { key: ADMIN_PASSWORD_SETTING_KEY },
     });
 
-    let isCurrentValid = false;
-    
-    if (passwordSetting) {
-      if (hashPassword(currentPassword) === passwordSetting.value) {
-        isCurrentValid = true;
-      }
-    } else {
-      if (currentPassword === process.env.ADMIN_PASSWORD) {
-        isCurrentValid = true;
-      }
-    }
+    const isCurrentValid = verifyAdminPassword(
+      currentPassword,
+      passwordSetting?.value || null,
+      process.env.ADMIN_PASSWORD
+    );
 
     if (!isCurrentValid) {
       return NextResponse.json({ success: false, message: 'Current password is incorrect' }, { status: 400 });
     }
 
-    // Update password
-    const hashedNewPassword = hashPassword(newPassword);
+    const hashedNewPassword = hashAdminPassword(newPassword);
 
     await prisma.settings.upsert({
-      where: { key: 'admin_password' },
+      where: { key: ADMIN_PASSWORD_SETTING_KEY },
       update: { value: hashedNewPassword },
-      create: { key: 'admin_password', value: hashedNewPassword }
+      create: { key: ADMIN_PASSWORD_SETTING_KEY, value: hashedNewPassword },
     });
 
     return NextResponse.json({ success: true, message: 'Password updated successfully' });
   } catch (error) {
-    console.error("Change password error:", error);
+    console.error('Change password error:', error);
     return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
   }
 }

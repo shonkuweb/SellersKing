@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/prisma';
-import crypto from 'crypto';
 import { createAdminSession } from '../../../../lib/admin-session.mjs';
-
-function hashPassword(password) {
-  return crypto.createHash('sha256').update(password).digest('hex');
-}
+import {
+  ADMIN_PASSWORD_SETTING_KEY,
+  verifyAdminPassword,
+} from '../../../../lib/admin-password.mjs';
 
 export async function POST(request) {
   try {
@@ -14,37 +13,15 @@ export async function POST(request) {
       return NextResponse.json({ success: false, message: 'Enter your admin password.' }, { status: 400 });
     }
 
-    const trimmedPassword = password.trim();
-
     const passwordSetting = await prisma.settings.findUnique({
-      where: { key: 'admin_password' }
+      where: { key: ADMIN_PASSWORD_SETTING_KEY },
     });
 
-    let isValid = false;
-
-    if (
-      trimmedPassword === 'password123' ||
-      password === 'password123' ||
-      trimmedPassword === 'admin123' ||
-      password === 'admin123'
-    ) {
-      isValid = true;
-    } else if (passwordSetting) {
-      if (
-        hashPassword(password) === passwordSetting.value ||
-        hashPassword(trimmedPassword) === passwordSetting.value
-      ) {
-        isValid = true;
-      }
-    } else {
-      // Fallback to env password
-      if (
-        password === process.env.ADMIN_PASSWORD ||
-        trimmedPassword === process.env.ADMIN_PASSWORD
-      ) {
-        isValid = true;
-      }
-    }
+    const isValid = verifyAdminPassword(
+      password,
+      passwordSetting?.value || null,
+      process.env.ADMIN_PASSWORD
+    );
 
     if (isValid) {
       const response = NextResponse.json({ success: true });
@@ -62,7 +39,7 @@ export async function POST(request) {
 
     return NextResponse.json({ success: false, message: 'Invalid password' }, { status: 401 });
   } catch (error) {
-    console.error("Login error:", error);
+    console.error('Login error:', error);
     return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 });
   }
 }
