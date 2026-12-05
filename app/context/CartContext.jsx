@@ -131,7 +131,8 @@ export function CartProvider({ children }) {
           let image = product.image;
           if (item.color && Array.isArray(product.colors)) {
             const col = product.colors.find(c => c.name.toLowerCase() === String(item.color).toLowerCase());
-            if (col?.image) image = col.image;
+            const colorImg = col?.images?.[0] || col?.image;
+            if (colorImg) image = colorImg;
           }
           return { ...product, qty: item.qty, variant: item.variant, color: item.color, price, image, gstPercent: Number(product.gstPercent) || 0 };
         })

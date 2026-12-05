@@ -25,6 +25,7 @@ import { INDIAN_STATES, parseChargeMap } from "../../../lib/indian-regions.mjs";
 import { DEFAULT_PRODUCT_HIGHLIGHTS, HIGHLIGHT_FIELD_META } from "../../../lib/product-highlights.mjs";
 import { parseProductReviews } from "../../../lib/product-reviews.mjs";
 import { MAX_SEARCH_KEYWORDS, parseSearchKeywords, productMatchesSearch } from "../../../lib/product-search.mjs";
+import { collectColorImages, MAX_COLOR_IMAGES } from "../../../lib/product-colors.mjs";
 import styles from "./CategoriesPanel.module.css";
 import invStyles from "./InventoryPanel.module.css";
 
@@ -184,24 +185,32 @@ export default function InventoryPanel() {
       }
 
       if (Array.isArray(product.colors) && product.colors.length > 0) {
-        parsedColors = product.colors.map((c, idx) => ({
-          id: c.id || String(idx + 1),
-          name: c.name || "",
-          hex: c.hex || "#10B981",
-          image: c.image || "",
-          inStock: c.inStock !== false,
-        }));
+        parsedColors = product.colors.map((c, idx) => {
+          const imgs = collectColorImages(c);
+          return {
+            id: c.id || String(idx + 1),
+            name: c.name || "",
+            hex: c.hex || "#10B981",
+            image: imgs[0] || "",
+            images: imgs,
+            inStock: c.inStock !== false,
+          };
+        });
       } else if (product.colors && typeof product.colors === "string") {
         try {
           const parsed = JSON.parse(product.colors);
           if (Array.isArray(parsed)) {
-            parsedColors = parsed.map((c, idx) => ({
-              id: c.id || String(idx + 1),
-              name: c.name || "",
-              hex: c.hex || "#10B981",
-              image: c.image || "",
-              inStock: c.inStock !== false,
-            }));
+            parsedColors = parsed.map((c, idx) => {
+              const imgs = collectColorImages(c);
+              return {
+                id: c.id || String(idx + 1),
+                name: c.name || "",
+                hex: c.hex || "#10B981",
+                image: imgs[0] || "",
+                images: imgs,
+                inStock: c.inStock !== false,
+              };
+            });
           }
         } catch {}
       }
@@ -290,11 +299,13 @@ export default function InventoryPanel() {
   const handleAddColorRow = (defaultPreset) => {
     setForm(current => {
       const existing = current?.colors || [];
+      const presetImgs = defaultPreset ? collectColorImages(defaultPreset) : [];
       const newRow = {
         id: String(Date.now() + Math.random()),
         name: defaultPreset?.name || "",
         hex: defaultPreset?.hex || "#2563EB",
-        image: defaultPreset?.image || "",
+        image: presetImgs[0] || "",
+        images: presetImgs,
         inStock: true,
       };
       return { ...current, colors: [...existing, newRow] };
@@ -318,20 +329,85 @@ export default function InventoryPanel() {
     });
   };
 
-  const handleColorImageUpload = async (index, file) => {
-    if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setError("Choose a JPG, PNG or WebP image for the color photo.");
+  const handleColorImagesUpload = async (index, fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    for (const file of files) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        setError("Choose JPG, PNG or WebP images for color photos.");
+        return;
+      }
+    }
+
+    setError("");
+    const currentImages = collectColorImages(form?.colors?.[index]);
+    const remainingSlots = Math.max(0, MAX_COLOR_IMAGES - currentImages.length);
+    if (remainingSlots === 0) {
+      setError(`You can upload up to ${MAX_COLOR_IMAGES} photos per color.`);
       return;
     }
-    setError("");
-    try {
-      const compressed = await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1200, useWebWorker: true });
-      const dataUrl = await imageCompression.getDataUrlFromFile(compressed);
-      handleColorChange(index, "image", dataUrl);
-    } catch {
-      setError("Unable to process color photo. Please try another image.");
+
+    const toProcess = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      setError(`Only ${remainingSlots} more photo(s) allowed for this color (max ${MAX_COLOR_IMAGES}).`);
     }
+
+    try {
+      const uploadedUrls = [];
+      for (const file of toProcess) {
+        const compressed = await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1200, useWebWorker: true });
+        const dataUrl = await imageCompression.getDataUrlFromFile(compressed);
+        uploadedUrls.push(dataUrl);
+      }
+      setForm(current => {
+        const next = (current?.colors || []).map((item, i) => {
+          if (i !== index) return item;
+          const merged = [...collectColorImages(item), ...uploadedUrls].slice(0, MAX_COLOR_IMAGES);
+          return { ...item, images: merged, image: merged[0] || "" };
+        });
+        return { ...current, colors: next };
+      });
+    } catch {
+      setError("Unable to process color photo(s). Please try another image.");
+    }
+  };
+
+  const handleRemoveColorImage = (colorIndex, imgIndex) => {
+    setForm(current => {
+      const next = (current?.colors || []).map((item, i) => {
+        if (i !== colorIndex) return item;
+        const currentImgs = collectColorImages(item);
+        const filtered = currentImgs.filter((_, idx) => idx !== imgIndex);
+        return { ...item, images: filtered, image: filtered[0] || "" };
+      });
+      return { ...current, colors: next };
+    });
+  };
+
+  const handleSetPrimaryColorImage = (colorIndex, imgIndex) => {
+    if (imgIndex <= 0) return;
+    setForm(current => {
+      const next = (current?.colors || []).map((item, i) => {
+        if (i !== colorIndex) return item;
+        const currentImgs = collectColorImages(item);
+        if (imgIndex >= currentImgs.length) return item;
+        const chosen = currentImgs[imgIndex];
+        const reordered = [chosen, ...currentImgs.filter((_, idx) => idx !== imgIndex)];
+        return { ...item, images: reordered, image: reordered[0] || "" };
+      });
+      return { ...current, colors: next };
+    });
+  };
+
+  const handleClearColorImages = (colorIndex) => {
+    setForm(current => {
+      const next = (current?.colors || []).map((item, i) => {
+        if (i !== colorIndex) return item;
+        return { ...item, images: [], image: "" };
+      });
+      return { ...current, colors: next };
+    });
   };
 
   const handleAddReviewRow = () => {
@@ -1035,7 +1111,7 @@ export default function InventoryPanel() {
                     <span className={invStyles.colorSectionBadge}>Optional</span>
                   </h4>
                   <p className={invStyles.colorSectionDesc}>
-                    Define available colors and assign specific catalog photos for each color. Customers can click a color to see its photo.
+                    Define available colors and upload multiple catalog photos per color. Selecting a color on the product page shows its assigned photos.
                   </p>
                 </div>
                 <button
@@ -1102,43 +1178,76 @@ export default function InventoryPanel() {
                           />
                         </div>
 
-                        {/* Catalog Photo */}
+                        {/* Catalog Photos (Multiple per color) */}
                         <div>
-                          <label className={invStyles.miniLabel}>Catalog Photo (Per Color)</label>
-                          <div className={invStyles.colorPhotoWrap}>
-                            {c.image ? (
-                              <img src={c.image} alt={c.name || "Color preview"} className={invStyles.colorPhotoThumb} />
-                            ) : (
-                              <div className={invStyles.colorPhotoPlaceholder} title="No photo assigned yet">
-                                <FiImage aria-hidden="true" />
+                          <label className={invStyles.miniLabel}>Catalog Photos (Per Color)</label>
+                          {(() => {
+                            const colorImgs = collectColorImages(c);
+                            return (
+                              <div className={invStyles.colorMultiPhotoBox}>
+                                <div className={invStyles.colorPhotosGrid}>
+                                  {colorImgs.length > 0 ? (
+                                    colorImgs.map((imgSrc, imgIdx) => (
+                                      <div key={`${c.id || index}-img-${imgIdx}`} className={invStyles.colorPhotoCard}>
+                                        <img
+                                          src={imgSrc}
+                                          alt={`${c.name || "Color"} photo ${imgIdx + 1}`}
+                                          className={invStyles.colorPhotoThumb}
+                                          onClick={() => handleSetPrimaryColorImage(index, imgIdx)}
+                                          title={imgIdx === 0 ? "Primary color photo" : "Click to set as primary photo"}
+                                        />
+                                        {imgIdx === 0 && (
+                                          <span className={invStyles.colorPhotoPrimaryBadge}>#1</span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          className={invStyles.btnRemoveSingleColorImg}
+                                          onClick={() => handleRemoveColorImage(index, imgIdx)}
+                                          title="Remove this photo"
+                                          aria-label={`Remove photo ${imgIdx + 1} for ${c.name || "color"}`}
+                                        >
+                                          <FiX aria-hidden="true" />
+                                        </button>
+                                      </div>
+                                    ))
+                                  ) : (
+                                    <div className={invStyles.colorPhotoPlaceholder} title="No photos assigned yet">
+                                      <FiImage aria-hidden="true" />
+                                    </div>
+                                  )}
+                                </div>
+                                <div className={invStyles.colorPhotoMetaRow}>
+                                  <label htmlFor={`color-file-${c.id || index}`} className={invStyles.btnUploadColorImg}>
+                                    <FiUpload aria-hidden="true" />
+                                    <span>{colorImgs.length > 0 ? "Add Photo(s)" : "Upload Photos"}</span>
+                                  </label>
+                                  <input
+                                    id={`color-file-${c.id || index}`}
+                                    type="file"
+                                    multiple
+                                    accept="image/jpeg,image/png,image/webp"
+                                    style={{ display: "none" }}
+                                    onChange={(e) => {
+                                      handleColorImagesUpload(index, e.target.files);
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                  <span className={invStyles.colorPhotoCount}>
+                                    {colorImgs.length}/{MAX_COLOR_IMAGES}
+                                  </span>
+                                  {colorImgs.length > 0 && (
+                                    <button
+                                      type="button"
+                                      className={invStyles.btnRemoveColorImg}
+                                      onClick={() => handleClearColorImages(index)}
+                                    >
+                                      Clear all
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            )}
-                            <div className={invStyles.colorPhotoActions}>
-                              <label htmlFor={`color-file-${c.id || index}`} className={invStyles.btnUploadColorImg}>
-                                <FiUpload aria-hidden="true" />
-                                <span>{c.image ? "Change Photo" : "Upload Photo"}</span>
-                              </label>
-                              <input
-                                id={`color-file-${c.id || index}`}
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp"
-                                style={{ display: "none" }}
-                                onChange={(e) => {
-                                  handleColorImageUpload(index, e.target.files?.[0]);
-                                  e.target.value = "";
-                                }}
-                              />
-                              {c.image && (
-                                <button
-                                  type="button"
-                                  className={invStyles.btnRemoveColorImg}
-                                  onClick={() => handleColorChange(index, "image", "")}
-                                >
-                                  Remove photo
-                                </button>
-                              )}
-                            </div>
-                          </div>
+                            );
+                          })()}
                         </div>
 
                         {/* Stock Status */}

@@ -14,6 +14,7 @@ import PaymentMethods from "../../components/PaymentMethods";
 import { getStateFromPincode, isProductDeliverableToLocation, isProductVisibleToLocation } from "../../../lib/indian-regions.mjs";
 import { resolveProductDeliveryPaise } from "../../../lib/shipping.mjs";
 import { getCategoryPath } from "../../../lib/category-tree.mjs";
+import { buildProductGalleryImages, normalizeProductColors } from "../../../lib/product-colors.mjs";
 import styles from "./page.module.css";
 
 const money = value => Number(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -104,20 +105,14 @@ export default function ProductPage() {
     .slice(0, 4);
   const rating = product.demoMetrics ? 4.4 : Number(product.rating);
   const reviewCount = product.demoMetrics ? 110 : product.reviews;
-  const colors = Array.isArray(product.colors) ? product.colors : [];
+  const colors = normalizeProductColors(product.colors);
   const activeColorObj = colors.find(c => c.name === selectedColor);
-  const colorImage = activeColorObj?.image;
-  const baseImages = [product.image, product.image2].filter(Boolean);
-  const images = colorImage
-    ? [colorImage, ...baseImages.filter(img => img !== colorImage)]
-    : baseImages;
+  const { activeImages: images } = buildProductGalleryImages(product, selectedColor);
+  const safeImageIndex = images.length > 0 ? Math.min(activeImageIndex, images.length - 1) : 0;
 
   const handleSelectColor = (colorName) => {
     setSelectedColor(colorName);
-    const chosen = colors.find(c => c.name === colorName);
-    if (chosen?.image) {
-      setActiveImageIndex(0);
-    }
+    setActiveImageIndex(0);
   };
 
   const handleTouchStart = e => {
@@ -237,7 +232,7 @@ export default function ProductPage() {
             onTouchEnd={handleTouchEnd}
           >
             <div className={styles.productImage}>
-              <img src={images[activeImageIndex]} alt={`${product.title} - photo ${activeImageIndex + 1}`} />
+              <img src={images[safeImageIndex]} alt={`${product.title}${selectedColor ? ` (${selectedColor})` : ''} - photo ${safeImageIndex + 1}`} />
             </div>
             <button
               type="button"
@@ -261,9 +256,9 @@ export default function ProductPage() {
                   key={idx}
                   type="button"
                   role="tab"
-                  aria-selected={idx === activeImageIndex}
+                  aria-selected={idx === safeImageIndex}
                   aria-label={`Show image ${idx + 1}`}
-                  className={`${styles.carouselDot} ${idx === activeImageIndex ? styles.carouselDotActive : ''}`}
+                  className={`${styles.carouselDot} ${idx === safeImageIndex ? styles.carouselDotActive : ''}`}
                   onClick={() => setActiveImageIndex(idx)}
                 />
               ))}
@@ -274,7 +269,7 @@ export default function ProductPage() {
                 <button
                   key={idx}
                   type="button"
-                  className={`${styles.desktopThumbBtn} ${idx === activeImageIndex ? styles.desktopThumbBtnActive : ''}`}
+                  className={`${styles.desktopThumbBtn} ${idx === safeImageIndex ? styles.desktopThumbBtnActive : ''}`}
                   onClick={() => setActiveImageIndex(idx)}
                   tabIndex={-1}
                 >
@@ -285,7 +280,7 @@ export default function ProductPage() {
           </div>
         ) : (
           <div className={styles.productImage}>
-            {product.image ? <img src={product.image} alt={product.title} /> : <span><FiImage aria-hidden="true" />No product image</span>}
+            {images[0] ? <img src={images[0]} alt={selectedColor ? `${product.title} (${selectedColor})` : product.title} /> : <span><FiImage aria-hidden="true" />No product image</span>}
           </div>
         )}
         <section className={styles.details} aria-labelledby="product-title">
@@ -343,18 +338,20 @@ export default function ProductPage() {
                 {colors.map((c) => {
                   const isSelected = selectedColor === c.name;
                   const isAvailable = c.inStock !== false;
+                  const thumbImg = c.images?.[0] || c.image;
+                  const photoCount = c.images?.length || (c.image ? 1 : 0);
                   return (
                     <button
                       key={c.id || c.name}
                       type="button"
                       className={`${styles.colorChip} ${isSelected ? styles.colorChipSelected : ''} ${!isAvailable ? styles.colorChipSoldOut : ''}`}
                       onClick={() => handleSelectColor(c.name)}
-                      title={`${c.name} ${!isAvailable ? '(Sold Out)' : ''} ${c.image ? '• Click to view catalog photo' : ''}`}
+                      title={`${c.name}${!isAvailable ? ' (Sold Out)' : ''}${photoCount > 0 ? ` • ${photoCount} photo${photoCount > 1 ? 's' : ''}` : ''}`}
                       aria-label={`Select color ${c.name}`}
                       aria-pressed={isSelected}
                     >
-                      {c.image ? (
-                        <img src={c.image} alt="" className={styles.colorChipImg} />
+                      {thumbImg ? (
+                        <img src={thumbImg} alt="" className={styles.colorChipImg} />
                       ) : (
                         <span
                           className={styles.colorChipDot}

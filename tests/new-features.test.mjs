@@ -451,3 +451,71 @@ test('product colors and catalog photos support color variants and cart checkout
   assert.equal(checkout.subtotal, (250 * 1 + 250 * 2) * 100);
 });
 
+test('multi-image color gallery resolves multiple photos per color with base image fallback', async () => {
+  const { normalizeProductColors, buildProductGalleryImages } = await import('../lib/product-colors.mjs');
+
+  const multiProduct = {
+    image: 'https://cdn.sellersking.com/base-1.jpg',
+    image2: 'https://cdn.sellersking.com/base-2.jpg',
+    colors: JSON.stringify([
+      {
+        id: 'c1',
+        name: 'Navy',
+        hex: '#1e3a8a',
+        image: 'https://cdn.sellersking.com/navy-1.jpg',
+        images: [
+          'https://cdn.sellersking.com/navy-1.jpg',
+          'https://cdn.sellersking.com/navy-2.jpg',
+          'https://cdn.sellersking.com/navy-3.jpg',
+        ],
+        inStock: true,
+      },
+      {
+        id: 'c2',
+        name: 'White',
+        hex: '#f8fafc',
+        image: 'https://cdn.sellersking.com/white-legacy.jpg',
+        inStock: true,
+      },
+      {
+        id: 'c3',
+        name: 'Black',
+        hex: '#18181b',
+        images: [],
+        inStock: true,
+      },
+    ]),
+  };
+
+  const normalized = normalizeProductColors(multiProduct.colors);
+  assert.equal(normalized.length, 3);
+  assert.deepEqual(normalized[0].images, [
+    'https://cdn.sellersking.com/navy-1.jpg',
+    'https://cdn.sellersking.com/navy-2.jpg',
+    'https://cdn.sellersking.com/navy-3.jpg',
+  ]);
+  assert.equal(normalized[0].image, 'https://cdn.sellersking.com/navy-1.jpg');
+  assert.deepEqual(normalized[1].images, ['https://cdn.sellersking.com/white-legacy.jpg']);
+
+  // Selecting Navy places all 3 Navy images first, followed by base images without duplicates
+  const navyGallery = buildProductGalleryImages(multiProduct, 'Navy');
+  assert.deepEqual(navyGallery.activeImages, [
+    'https://cdn.sellersking.com/navy-1.jpg',
+    'https://cdn.sellersking.com/navy-2.jpg',
+    'https://cdn.sellersking.com/navy-3.jpg',
+    'https://cdn.sellersking.com/base-1.jpg',
+    'https://cdn.sellersking.com/base-2.jpg',
+  ]);
+
+  // Selecting Black (no color photos) falls back to base images cleanly
+  const blackGallery = buildProductGalleryImages(multiProduct, 'Black');
+  assert.deepEqual(blackGallery.activeImages, [
+    'https://cdn.sellersking.com/base-1.jpg',
+    'https://cdn.sellersking.com/base-2.jpg',
+  ]);
+
+  // Product without base images still renders color photos when color is chosen
+  const noBaseGallery = buildProductGalleryImages({ image: null, image2: null, colors: multiProduct.colors }, 'White');
+  assert.deepEqual(noBaseGallery.activeImages, ['https://cdn.sellersking.com/white-legacy.jpg']);
+});
+

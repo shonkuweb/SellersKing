@@ -7,6 +7,7 @@ import { parseProductReviews, validateProductReviewsInput } from '../../../lib/p
 import { normalizeGstPercent } from '../../../lib/gst.mjs';
 import { parseSearchKeywords, validateSearchKeywordsInput } from '../../../lib/product-search.mjs';
 import { parseChargeMap } from '../../../lib/indian-regions.mjs';
+import { collectColorImages, normalizeProductColors } from '../../../lib/product-colors.mjs';
 
 export const dynamic = 'force-dynamic';
 const authorized = isAdminRequest;
@@ -30,9 +31,7 @@ function publicProduct(product) {
       inStock: typeof val === 'object' && val !== null ? val.inStock !== false : true,
     }));
   }
-  let colors = [];
-  try { colors = product.colors ? JSON.parse(product.colors) : []; } catch {}
-  if (!Array.isArray(colors)) colors = [];
+  const colors = normalizeProductColors(product.colors);
   const productReviews = parseProductReviews(product.productReviews);
   const searchKeywords = parseSearchKeywords(product.searchKeywords);
   const gstPercent = normalizeGstPercent(product.gstPercent);
@@ -218,7 +217,7 @@ async function save(request, update) {
       } catch {}
     }
 
-    // Process product colors and catalog photos per color
+    // Process product colors and multiple catalog photos per color
     let colorsJson = null;
     if (Array.isArray(data.colors) && data.colors.length > 0) {
       const processedColors = [];
@@ -228,20 +227,34 @@ async function save(request, update) {
         const name = typeof c.name === 'string' ? c.name.trim() : '';
         if (!name) continue;
         const hex = typeof c.hex === 'string' && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c.hex.trim()) ? c.hex.trim() : '#22c55e';
-        let colorImg = typeof c.image === 'string' ? c.image.trim() : null;
-        if (colorImg && colorImg.startsWith('data:image/')) {
-          const colorSlug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || `color-${i + 1}`;
-          try {
-            colorImg = await uploadDataUrlToR2(colorImg, 'sellersking/products/colors', `${baseSlug}-${colorSlug}`);
-          } catch (err) {
-            console.warn(`R2 upload failed for color ${name}:`, err);
+        const colorSlug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || `color-${i + 1}`;
+        const rawColorImages = collectColorImages(c);
+        const uploadedImages = [];
+
+        for (let imgIdx = 0; imgIdx < rawColorImages.length; imgIdx++) {
+          let imgVal = rawColorImages[imgIdx];
+          if (
+            imgVal.length > 1400000 ||
+            (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(imgVal) && !/^https?:\/\/[^\s]+$/.test(imgVal))
+          ) {
+            return NextResponse.json({ error: `Choose valid JPG, PNG or WebP images for color "${name}".` }, { status: 400 });
           }
+          if (imgVal.startsWith('data:image/')) {
+            try {
+              imgVal = await uploadDataUrlToR2(imgVal, 'sellersking/products/colors', `${baseSlug}-${colorSlug}-${imgIdx + 1}`);
+            } catch (err) {
+              console.warn(`R2 upload failed for color ${name} image ${imgIdx + 1}:`, err);
+            }
+          }
+          if (imgVal) uploadedImages.push(imgVal);
         }
+
         processedColors.push({
           id: String(c.id || i + 1),
           name,
           hex,
-          image: colorImg || null,
+          image: uploadedImages[0] || null,
+          images: uploadedImages,
           inStock: c.inStock !== false,
         });
       }
