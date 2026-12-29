@@ -898,56 +898,97 @@ export default function AccountsPanel({ active }) {
               return (
                 <article key={tester.id} className={styles.accountCard}>
                   <div className={styles.cardTop}>
-                    <div className={styles.avatarWrap}>
-                      <div className={styles.avatar}>{initials}</div>
-                    </div>
-                    <div className={styles.identity}>
-                      <div className={styles.nameRow}>
-                        <h3 className={styles.customerName}>{tester.name}</h3>
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            padding: "2px 8px",
-                            borderRadius: "999px",
-                            background: "#ecfdf5",
-                            border: "1px solid #a7f3d0",
-                            color: "#047857",
-                            fontSize: "11px",
-                            fontWeight: 700,
-                          }}
-                        >
-                          {tester.status}
-                        </span>
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            padding: "2px 8px",
-                            borderRadius: "999px",
-                            background: "#eff6ff",
-                            border: "1px solid #bfdbfe",
-                            color: "#1d4ed8",
-                            fontSize: "11px",
-                            fontWeight: 700,
-                          }}
-                        >
-                          {tester.label}
+                    <div className={styles.userProfile}>
+                      <div className={styles.avatar}>{initials || <FiUser />}</div>
+                      <div className={styles.userMainInfo}>
+                        <div className={styles.userNameRow}>
+                          <h3 className={styles.userName}>{tester.name}</h3>
+                          <span className={styles.statusPillActive}>
+                            <span className={styles.pulseDot} />
+                            <span>{tester.status}</span>
+                          </span>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              padding: "2px 8px",
+                              borderRadius: "999px",
+                              background: "#eff6ff",
+                              border: "1px solid #bfdbfe",
+                              color: "#1d4ed8",
+                              fontSize: "11px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {tester.label}
+                          </span>
+                        </div>
+                        <span className={styles.userSubText}>
+                          Internal tester profile · Placeholder fixture record
                         </span>
                       </div>
-                      <div className={styles.metaRow}>
-                        <span className={styles.metaItem}>
-                          <FiMail aria-hidden="true" />
-                          <span>{tester.email}</span>
+                    </div>
+
+                    <div className={styles.topBadges}>
+                      <span className={styles.statusPillActive}>
+                        <FiCheck />
+                        <span>Active</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={styles.metricsRow}>
+                    <div className={styles.metricBox}>
+                      <span className={styles.metricBoxTitle}>Lifetime Value (LTV)</span>
+                      <span className={`${styles.metricBoxValue} ${styles.ltvValue}`}>₹0.00</span>
+                      <span className={styles.metricBoxSub}>0 paid orders</span>
+                    </div>
+
+                    <div className={styles.metricBox}>
+                      <span className={styles.metricBoxTitle}>Last Purchased</span>
+                      <span className={styles.metricBoxValue}>No purchases yet</span>
+                      <span className={styles.metricBoxSub}>Has not placed any paid orders</span>
+                    </div>
+
+                    <div className={styles.metricBox}>
+                      <span className={styles.metricBoxTitle}>When Active</span>
+                      <span className={styles.metricBoxValue}>Online Now</span>
+                      <span className={styles.metricBoxSub}>Internal tester session</span>
+                    </div>
+                  </div>
+
+                  <div className={styles.personalDetailsGrid}>
+                    <div className={styles.detailItem}>
+                      <FiPhone className={styles.detailItemIcon} />
+                      <div>
+                        <span className={styles.detailItemLabel}>Phone: </span>
+                        <span>+91 {tester.phone}</span>
+                      </div>
+                    </div>
+
+                    <div className={styles.detailItem}>
+                      <FiMapPin className={styles.detailItemIcon} />
+                      <div>
+                        <span className={styles.detailItemLabel}>Region: </span>
+                        <span>
+                          {tester.state} ({tester.pincode})
                         </span>
-                        <span className={styles.metaItem}>
-                          <FiPhone aria-hidden="true" />
-                          <span>{tester.phone}</span>
-                        </span>
-                        <span className={styles.metaItem}>
-                          <FiMapPin aria-hidden="true" />
-                          <span>{tester.address}</span>
-                        </span>
+                      </div>
+                    </div>
+
+                    <div className={styles.detailItem}>
+                      <FiMail className={styles.detailItemIcon} />
+                      <div>
+                        <span className={styles.detailItemLabel}>Email: </span>
+                        <span>{tester.email}</span>
+                      </div>
+                    </div>
+
+                    <div className={styles.detailItem}>
+                      <FiShoppingBag className={styles.detailItemIcon} />
+                      <div>
+                        <span className={styles.detailItemLabel}>Shipping Address: </span>
+                        <span>{tester.address}</span>
                       </div>
                     </div>
                   </div>
