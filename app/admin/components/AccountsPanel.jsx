@@ -569,6 +569,8 @@ export default function AccountsPanel({ active }) {
                       <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>#</th>
                       <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Name</th>
                       <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Email</th>
+                      <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Mobile</th>
+                      <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Address</th>
                       <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Status</th>
                       <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Role</th>
                     </tr>
@@ -579,6 +581,8 @@ export default function AccountsPanel({ active }) {
                         <td style={{ padding: "10px 14px", fontSize: "13px", color: "#94a3b8" }}>{idx + 1}</td>
                         <td style={{ padding: "10px 14px", fontSize: "13.5px", fontWeight: 600, color: "#0f172a" }}>{tester.name}</td>
                         <td style={{ padding: "10px 14px", fontSize: "13px", color: "#2563eb" }}>{tester.email}</td>
+                        <td style={{ padding: "10px 14px", fontSize: "13px", color: "#334155", whiteSpace: "nowrap" }}>{tester.phone}</td>
+                        <td style={{ padding: "10px 14px", fontSize: "12.5px", color: "#475569" }}>{tester.address}</td>
                         <td style={{ padding: "10px 14px" }}>
                           <span
                             style={{
@@ -935,6 +939,14 @@ export default function AccountsPanel({ active }) {
                         <span className={styles.metaItem}>
                           <FiMail aria-hidden="true" />
                           <span>{tester.email}</span>
+                        </span>
+                        <span className={styles.metaItem}>
+                          <FiPhone aria-hidden="true" />
+                          <span>{tester.phone}</span>
+                        </span>
+                        <span className={styles.metaItem}>
+                          <FiMapPin aria-hidden="true" />
+                          <span>{tester.address}</span>
                         </span>
                       </div>
                     </div>
