@@ -10,6 +10,8 @@ import { useCustomer } from "../context/CustomerContext";
 import { useStoreSettings } from "../context/StoreSettingsContext";
 import { calculateOrderDeliveryPaise, FREE_DELIVERY_THRESHOLD } from "../../lib/shipping.mjs";
 import { getStateFromPincode, isProductDeliverableToLocation } from "../../lib/indian-regions.mjs";
+import { EMPTY_ADDRESS_FIELDS, parseFullAddress, validateAddressFields } from "../../lib/address.mjs";
+import AddressFields from "../components/AddressFields";
 import { checkoutPost, loadRazorpay } from "../../lib/razorpay-checkout";
 import { calculateDiscount } from "../../lib/discounts.mjs";
 import { lineGstPaise, normalizeGstPercent, summarizeOrderGst } from "../../lib/gst.mjs";
@@ -23,17 +25,28 @@ export default function CheckoutPage() {
   const { items, productsLoading, productsError, removePurchased } = useCart();
   const { customer, deliveryLocation } = useCustomer();
   const { deliverySettings, offersSettings } = useStoreSettings();
-  const [form, setForm] = useState({ name: '', phone: '', email: '', pincode: '', address: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '' });
+  const [addressFields, setAddressFields] = useState(EMPTY_ADDRESS_FIELDS);
+  const prefilledRef = useRef(false);
 
   useEffect(() => {
     const defaultPin = customer?.pincode || deliveryLocation?.pincode || '';
-    if (customer || defaultPin) {
+    const defaultState = customer?.state || deliveryLocation?.state || '';
+    if (customer || defaultPin || defaultState) {
       setForm(current => ({
         ...current,
         name: current.name || customer?.name || '',
         phone: current.phone || customer?.phone || '',
-        pincode: current.pincode || defaultPin,
+        email: current.email || customer?.email || '',
       }));
+      if (!prefilledRef.current && (customer?.address || defaultPin || defaultState)) {
+        const parsed = parseFullAddress(customer?.address || '', {
+          pincode: defaultPin,
+          state: defaultState,
+        });
+        setAddressFields(parsed);
+        if (customer?.address) prefilledRef.current = true;
+      }
     }
   }, [customer, deliveryLocation]);
   const [busy, setBusy] = useState(false);
@@ -54,8 +67,8 @@ export default function CheckoutPage() {
   const subtotalRupees = Math.floor(subtotal / 100);
   const discountRupees = calculateDiscount(subtotalRupees, discountRule);
   const discountPaise = discountRupees * 100;
-  const cleanPincode = /^\d{6}$/.test(form.pincode.trim()) ? form.pincode.trim() : '';
-  const detectedState = (cleanPincode ? getStateFromPincode(cleanPincode) : null) || deliveryLocation?.state || customer?.state || '';
+  const cleanPincode = /^\d{6}$/.test((addressFields.pincode || '').trim()) ? addressFields.pincode.trim() : '';
+  const detectedState = addressFields.state || (cleanPincode ? getStateFromPincode(cleanPincode) : null) || deliveryLocation?.state || customer?.state || '';
   const outOfRegionItems = (cleanPincode || detectedState)
     ? items.filter(item => !isProductDeliverableToLocation(item, cleanPincode, detectedState).deliverable)
     : [];
@@ -135,6 +148,11 @@ export default function CheckoutPage() {
   const pay = async event => {
     event.preventDefault();
     if (busy || !items.length) return;
+    const addrCheck = validateAddressFields(addressFields);
+    if (!addrCheck.valid) {
+      setMessage(addrCheck.error);
+      return;
+    }
     setBusy(true); setMessage('Preparing secure checkout…');
     try {
       if (pending) {
@@ -142,7 +160,14 @@ export default function CheckoutPage() {
         if (existing.status === 'paid') { finish(existing.order, pending.token); return; }
       }
       const payload = {
-        customer: { ...form, state: detectedState || undefined },
+        customer: {
+          name: form.name,
+          phone: form.phone,
+          email: form.email,
+          pincode: addressFields.pincode,
+          address: addrCheck.formatted,
+          state: detectedState || addressFields.state || undefined,
+        },
         items: items.map(item => ({ slug: item.slug, qty: item.qty, variant: item.variant || null, color: item.color || null })),
         expectedTotal: total,
         couponCode: appliedCoupon?.couponCode || undefined
@@ -198,10 +223,20 @@ export default function CheckoutPage() {
             <div className={styles.leftCol}>
               <section className={styles.card}><h2><span>1</span>Delivery details</h2>
                 {[
-                  ['name', 'Full name', 'text', 'name'], ['phone', 'Mobile number', 'tel', 'tel'],
-                  ['email', 'Email (optional)', 'email', 'email'], ['pincode', 'Pincode', 'text', 'postal-code'],
-                ].map(([key, label, type, autoComplete]) => <label className={styles.label} key={key}>{label}<input type={type} autoComplete={autoComplete} required={key !== 'email'} maxLength={key === 'pincode' ? 6 : key === 'phone' ? 16 : key === 'name' ? 100 : 254} minLength={key === 'name' ? 2 : undefined} inputMode={key === 'pincode' ? 'numeric' : undefined} pattern={key === 'pincode' ? '[1-9][0-9]{5}' : key === 'phone' ? '(\\+?91)?[6-9][0-9]{9}' : undefined} value={form[key]} onChange={event => setForm(current => ({ ...current, [key]: event.target.value }))} /></label>)}
-                <label className={styles.label}>Full delivery address<textarea rows={3} autoComplete="street-address" required minLength={10} maxLength={1000} value={form.address} onChange={event => setForm(current => ({ ...current, address: event.target.value }))} placeholder="House number, street, area and city" /></label>
+                  ['name', 'Full name', 'text', 'name'],
+                  ['phone', 'Mobile number', 'tel', 'tel'],
+                  ['email', 'Email (optional)', 'email', 'email'],
+                ].map(([key, label, type, autoComplete]) => <label className={styles.label} key={key}>{label}<input type={type} autoComplete={autoComplete} required={key !== 'email'} maxLength={key === 'phone' ? 16 : key === 'name' ? 100 : 254} minLength={key === 'name' ? 2 : undefined} pattern={key === 'phone' ? '(\\+?91)?[6-9][0-9]{9}' : undefined} value={form[key]} onChange={event => setForm(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+                <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' }}>
+                  <h3 style={{ margin: '0 0 12px', fontSize: '0.95rem', fontWeight: 700, color: '#0f172a' }}>Full Delivery Address</h3>
+                  <AddressFields
+                    value={addressFields}
+                    onChange={setAddressFields}
+                    idPrefix="checkout-addr"
+                    disabled={busy}
+                    required
+                  />
+                </div>
               </section>
             </div>
             <div className={styles.rightCol}>

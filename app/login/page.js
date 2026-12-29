@@ -4,7 +4,8 @@ import { Suspense, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FiEye, FiEyeOff, FiLock, FiPhone, FiUser, FiArrowRight, FiCheckCircle, FiAlertCircle, FiMapPin, FiShoppingBag } from "react-icons/fi";
 import { useCustomer } from "../context/CustomerContext";
-import { INDIAN_STATES, getStateFromPincode } from "../../lib/indian-regions.mjs";
+import { EMPTY_ADDRESS_FIELDS, validateAddressFields } from "../../lib/address.mjs";
+import AddressFields from "../components/AddressFields";
 import styles from "./page.module.css";
 
 function LoginForm() {
@@ -23,23 +24,11 @@ function LoginForm() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [state, setState] = useState("");
-  const [pincode, setPincode] = useState("");
+  const [addressFields, setAddressFields] = useState(EMPTY_ADDRESS_FIELDS);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-
-  const handlePincodeChange = (e) => {
-    const val = e.target.value.replace(/\D/g, "").slice(0, 6);
-    setPincode(val);
-    if (val.length === 6) {
-      const detected = getStateFromPincode(val);
-      if (detected) {
-        setState(detected);
-      }
-    }
-  };
 
   useEffect(() => {
     if (searchParams.get("mode") === "signup") {
@@ -72,6 +61,9 @@ function LoginForm() {
       return;
     }
 
+    let formattedAddress = "";
+    let cleanPincode = "";
+    let cleanState = "";
     if (mode === "signup") {
       if (!confirmPassword) {
         setError("Please re-enter your password to confirm.");
@@ -81,23 +73,21 @@ function LoginForm() {
         setError("Passwords do not match. Please ensure both passwords are identical.");
         return;
       }
-      const cleanPincode = pincode.trim().replace(/\D/g, "");
-      if (!cleanPincode || cleanPincode.length !== 6 || !/^[1-9][0-9]{5}$/.test(cleanPincode)) {
-        setError("Please enter a valid 6-digit delivery pincode.");
+      const addrCheck = validateAddressFields(addressFields);
+      if (!addrCheck.valid) {
+        setError(addrCheck.error);
         return;
       }
-      if (!state) {
-        setError("Please select your delivery state.");
-        return;
-      }
+      formattedAddress = addrCheck.formatted;
+      cleanPincode = String(addressFields.pincode || "").replace(/\D/g, "");
+      cleanState = String(addressFields.state || "").trim();
     }
 
     setLoading(true);
 
     try {
       if (mode === "signup") {
-        const cleanPincode = pincode.trim().replace(/\D/g, "");
-        const res = await signup(cleanPhone, password, name.trim(), state, cleanPincode, confirmPassword);
+        const res = await signup(cleanPhone, password, name.trim(), cleanState, cleanPincode, confirmPassword, formattedAddress);
         if (res.success) {
           setSuccess("Account created successfully! Redirecting...");
           setTimeout(() => {
@@ -310,57 +300,26 @@ function LoginForm() {
           )}
 
           {mode === "signup" && (
-            <>
-              <div className={styles.field}>
-                <label htmlFor="customer-pincode" className={styles.label}>
-                  Delivery Pincode <span style={{ color: '#e11d48' }}>*</span>
-                </label>
-                <div className={styles.inputWrap}>
-                  <input
-                    id="customer-pincode"
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="6-digit PIN code (e.g. 721253)"
-                    maxLength={6}
-                    pattern="[1-9][0-9]{5}"
-                    value={pincode}
-                    onChange={handlePincodeChange}
-                    className={styles.input}
-                    autoComplete="postal-code"
-                    required
-                  />
-                </div>
+            <div style={{ marginTop: '0.5rem', padding: '1rem', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, fontSize: '0.92rem', color: '#0f172a', marginBottom: '0.85rem' }}>
+                <FiMapPin style={{ color: '#2563EB' }} aria-hidden="true" />
+                <span>Full Delivery Address</span>
               </div>
-
-              <div className={styles.field}>
-                <label htmlFor="customer-state" className={styles.label}>
-                  State / Region <span style={{ color: '#e11d48' }}>*</span>
-                </label>
-                <div className={styles.inputWrap}>
-                  <select
-                    id="customer-state"
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    className={styles.input}
-                    required
-                    style={{ cursor: 'pointer', background: '#fff' }}
-                  >
-                    <option value="">-- Select Your State --</option>
-                    {INDIAN_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {state && pincode.length === 6 && (
-                  <p style={{ fontSize: '0.8rem', color: '#2563EB', margin: '0.35rem 0 0', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                    <FiMapPin />
-                    <span>Selected for {pincode}, {state} · Used to verify product delivery</span>
-                  </p>
-                )}
-              </div>
-            </>
+              <AddressFields
+                value={addressFields}
+                onChange={setAddressFields}
+                idPrefix="signup-addr"
+                disabled={loading}
+                required
+                compact
+              />
+              {addressFields.state && (addressFields.pincode || "").length === 6 && (
+                <p style={{ fontSize: '0.78rem', color: '#2563EB', margin: '0.65rem 0 0', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  <FiMapPin aria-hidden="true" />
+                  <span>Saved for {addressFields.pincode}, {addressFields.state} · Used to verify delivery &amp; pre-fill checkout</span>
+                </p>
+              )}
+            </div>
           )}
 
           <button
