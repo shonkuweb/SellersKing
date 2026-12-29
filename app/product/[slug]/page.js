@@ -104,8 +104,8 @@ export default function ProductPage() {
   const related = products
     .filter(item => item.categoryId === product.categoryId && item.id !== product.id && isProductVisibleToLocation(item, deliveryLocation))
     .slice(0, 4);
-  const rating = product.demoMetrics ? 4.4 : Number(product.rating);
-  const reviewCount = product.demoMetrics ? 110 : product.reviews;
+  const rating = Number(product.rating) || 0;
+  const reviewCount = Number(product.reviews) || 0;
   const colors = normalizeProductColors(product.colors);
   const activeColorObj = colors.find(c => c.name === selectedColor);
   const { activeImages: images } = buildProductGalleryImages(product, selectedColor);
@@ -297,7 +297,7 @@ export default function ProductPage() {
           {product.soldLast24Hours > 0 && <p className={styles.sold}><FaFire aria-hidden="true" />{product.soldLast24Hours} sold in the last 24 hours</p>}
           <div className={styles.share}><span>Share this:</span><a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`} target="_blank" rel="noopener noreferrer" aria-label="Share on Facebook"><FaFacebookF /></a><a href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(product.title)}`} target="_blank" rel="noopener noreferrer" aria-label="Share on Twitter"><FaTwitter /></a></div>
           <div className={styles.rating}>
-            {reviewCount > 0 ? <><span className={styles.stars} aria-hidden="true">{[1, 2, 3, 4, 5].map(star => star <= Math.round(rating) ? <FaStar key={star} /> : <FaRegStar key={star} />)}</span><span><strong>{rating.toFixed(1)}</strong> | {reviewCount} reviews</span>{product.demoMetrics && <span className={styles.demo}>Demo</span>}</> : <span className={styles.noReviews}>No reviews yet</span>}
+            {reviewCount > 0 ? <><span className={styles.stars} aria-hidden="true">{[1, 2, 3, 4, 5].map(star => star <= Math.round(rating) ? <FaStar key={star} /> : <FaRegStar key={star} />)}</span><span><strong>{rating.toFixed(1)}</strong> | {reviewCount} reviews</span></> : <span className={styles.noReviews}>No reviews yet</span>}
           </div>
           <div className={styles.price}><strong>Rs. {money(product.price)}</strong>{discount > 0 && <><del>Rs. {money(product.oldPrice)}</del><span>{discount}% OFF</span></>}{gstPercent > 0 && <span className={styles.gstBadge}>+ {gstPercent}% GST</span>}</div>
           {variants.length > 0 ? (
@@ -368,7 +368,6 @@ export default function ProductPage() {
               </div>
             </div>
           )}
-          {product.demoMetrics && <p className={styles.viewers}><span className={styles.dot} /><span><strong>14</strong> people are viewing this right now</span><span className={styles.demo}>Demo</span></p>}
           {product.shippingScope === 'states' && product.deliveryStates && (
             <div style={{ fontSize: '0.84rem', color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd', padding: '0.45rem 0.75rem', borderRadius: '6px', margin: '0.6rem 0', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <span>🚚</span> <span><strong>Regional Availability:</strong> Ships to {product.deliveryStates} only.</span>
