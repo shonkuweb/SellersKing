@@ -25,6 +25,7 @@ import {
   FiX,
   FiXCircle
 } from "react-icons/fi";
+import { INTERNAL_TESTERS } from "../../../lib/internal-testers.mjs";
 import styles from "./AccountsPanel.module.css";
 
 const money = (val) =>
@@ -490,6 +491,17 @@ export default function AccountsPanel({ active }) {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={subTab === "testers"}
+          className={`${styles.subTabBtn} ${subTab === "testers" ? styles.subTabActive : ""}`}
+          onClick={() => setSubTab("testers")}
+        >
+          <span>Internal Testers</span>
+          <span className={styles.badgePill}>{INTERNAL_TESTERS.length}</span>
+        </button>
+
+        <button
+          type="button"
           className={styles.refreshBtn}
           onClick={loadAccounts}
           disabled={loading}
@@ -514,7 +526,103 @@ export default function AccountsPanel({ active }) {
       </div>
 
       {/* Content / List Area */}
-      {loading && accounts.length === 0 ? (
+      {subTab === "testers" ? (
+        (() => {
+          const q = search.trim().toLowerCase();
+          const filteredTesters = q
+            ? INTERNAL_TESTERS.filter(
+                (t) =>
+                  t.name.toLowerCase().includes(q) ||
+                  t.email.toLowerCase().includes(q) ||
+                  t.label.toLowerCase().includes(q)
+              )
+            : INTERNAL_TESTERS;
+
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div
+                style={{
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  background: "#fffbeb",
+                  border: "1px solid #fcd34d",
+                  color: "#92400e",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                }}
+              >
+                Showing <strong>{filteredTesters.length}</strong> labeled <strong>Internal Tester</strong> entries
+                (placeholder <code>@example.com</code> accounts). These are kept separate from your live customer
+                database and excluded from Total Customers / LTV totals.
+              </div>
+              <div
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "14px",
+                  overflowX: "auto",
+                }}
+              >
+                <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "560px" }}>
+                  <thead>
+                    <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                      <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>#</th>
+                      <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Name</th>
+                      <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Email</th>
+                      <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Status</th>
+                      <th style={{ textAlign: "left", padding: "11px 14px", fontSize: "12px", color: "#64748b" }}>Role</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTesters.map((tester, idx) => (
+                      <tr key={tester.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                        <td style={{ padding: "10px 14px", fontSize: "13px", color: "#94a3b8" }}>{idx + 1}</td>
+                        <td style={{ padding: "10px 14px", fontSize: "13.5px", fontWeight: 600, color: "#0f172a" }}>{tester.name}</td>
+                        <td style={{ padding: "10px 14px", fontSize: "13px", color: "#2563eb" }}>{tester.email}</td>
+                        <td style={{ padding: "10px 14px" }}>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              padding: "3px 9px",
+                              borderRadius: "999px",
+                              background: "#ecfdf5",
+                              border: "1px solid #a7f3d0",
+                              color: "#047857",
+                              fontSize: "11.5px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {tester.status}
+                          </span>
+                        </td>
+                        <td style={{ padding: "10px 14px" }}>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              padding: "3px 9px",
+                              borderRadius: "999px",
+                              background: "#fef3c7",
+                              border: "1px solid #fcd34d",
+                              color: "#92400e",
+                              fontSize: "11.5px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {tester.label}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()
+      ) : loading && accounts.length === 0 ? (
         <div className={styles.emptyState}>
           <FiRefreshCw className={`${styles.emptyIcon} ${styles.spin}`} />
           <h3 className={styles.emptyTitle}>Loading customer accounts...</h3>
