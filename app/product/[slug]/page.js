@@ -12,6 +12,7 @@ import { useCustomer } from "../../context/CustomerContext";
 import { useStoreSettings } from "../../context/StoreSettingsContext";
 import ProductCard from "../../components/ProductCard";
 import PaymentMethods from "../../components/PaymentMethods";
+import RichDescription from "../../components/RichDescription";
 import { getStateFromPincode, isProductDeliverableToLocation, isProductVisibleToLocation } from "../../../lib/indian-regions.mjs";
 import { resolveProductDeliveryPaise } from "../../../lib/shipping.mjs";
 import { getCategoryPath } from "../../../lib/category-tree.mjs";
@@ -486,14 +487,16 @@ export default function ProductPage() {
             {[['Product Description', product.description], ['Specifications & Details', product.plantCare]].map(([title, content], index) => (
               <details key={`${product.id}-${title}`} open={index === 0}>
                 <summary>{title}<FiChevronDown aria-hidden="true" /></summary>
-                <p>{content || 'Information has not been provided yet.'}</p>
+                <div style={{ padding: '0 0 12px' }}>
+                  <RichDescription content={content} />
+                </div>
               </details>
             ))}
             <details key={`${product.id}-delivery-returns`}>
               <summary>Delivery &amp; Returns<FiChevronDown aria-hidden="true" /></summary>
               <div className={styles.deliveryReturnsBody}>
                 {product.deliveryReturns && product.deliveryReturns.trim() ? (
-                  <p>{product.deliveryReturns}</p>
+                  <RichDescription content={product.deliveryReturns} />
                 ) : (
                   <div className={styles.policySummaryList}>
                     <div className={styles.policySummaryItem}>
