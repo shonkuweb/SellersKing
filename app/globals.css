@@ -4244,6 +4244,16 @@ body {
     animation: flyout-fade-in 0.14s ease-out;
   }
 
+  /* Keep dropdown hidden right after clicking a category link until pointer leaves */
+  .desktop-nav-dropdown.is-closed > .nav-flyout-menu,
+  .desktop-nav-dropdown.is-closed .nav-flyout-menu {
+    display: none !important;
+  }
+
+  .desktop-nav-dropdown.is-closed .desktop-dropdown-chevron {
+    transform: rotate(0deg) !important;
+  }
+
   @keyframes flyout-fade-in {
     from {
       opacity: 0;

@@ -96,7 +96,20 @@ export default function StoreShell({ children }) {
   const navItems = (navbarSettings?.items || []).filter(item => item.enabled !== false);
   const [searchQuery, setSearchQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [navDropdownClosed, setNavDropdownClosed] = useState(false);
   const [categoriesExpanded, setCategoriesExpanded] = useState(false);
+
+  const closeNavDropdown = () => {
+    setNavDropdownClosed(true);
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
+  const handleCategoryNavigate = () => {
+    setSearchQuery('');
+    closeNavDropdown();
+  };
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [locPinDraft, setLocPinDraft] = useState("");
   const [locStateDraft, setLocStateDraft] = useState("");
@@ -367,12 +380,16 @@ export default function StoreShell({ children }) {
                 <FiHome className="desktop-nav-icon" aria-hidden="true" />
                 <span>Home</span>
               </Link>
-              <div className="desktop-nav-dropdown">
+              <div
+                className={`desktop-nav-dropdown ${navDropdownClosed ? 'is-closed' : ''}`}
+                onMouseLeave={() => setNavDropdownClosed(false)}
+              >
                 <Link
                   href="/categories"
                   className={`desktop-nav-link ${pathname === '/categories' || pathname.startsWith('/category/') ? 'active' : ''}`}
                   aria-haspopup="true"
                   aria-expanded="false"
+                  onClick={handleCategoryNavigate}
                 >
                   <FiLayers className="desktop-nav-icon" aria-hidden="true" />
                   <span>All Categories</span>
@@ -385,7 +402,7 @@ export default function StoreShell({ children }) {
                       href="/categories"
                       className="nav-flyout-link view-all-link"
                       role="menuitem"
-                      onClick={() => setSearchQuery('')}
+                      onClick={handleCategoryNavigate}
                     >
                       <FiLayers className="nav-flyout-leaf-icon" aria-hidden="true" />
                       <span className="nav-flyout-label"><strong>All Categories (Explore All)</strong></span>
@@ -397,7 +414,7 @@ export default function StoreShell({ children }) {
                       key={parentCat.id}
                       category={parentCat}
                       depth={1}
-                      onNavigate={() => setSearchQuery('')}
+                      onNavigate={handleCategoryNavigate}
                     />
                   ))}
                 </ul>
