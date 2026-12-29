@@ -10,9 +10,9 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }) {
   const { slug } = await params;
   const blog = await prisma.blogPost.findUnique({ where: { slug } });
-  if (!blog || !blog.isPublished) return { title: "Blog Post | Sellers King Info Tech" };
+  if (!blog || !blog.isPublished) return { title: "Blog Post | SellersKing" };
   return {
-    title: `${blog.title} | Sellers King Info Tech`,
+    title: `${blog.title} | SellersKing`,
     description: blog.excerpt || blog.title,
   };
 }
@@ -59,7 +59,7 @@ export default async function BlogPostPage({ params }) {
           <div className={styles.metaRow}>
             <span className={styles.metaItem}>
               <FiUser aria-hidden="true" />
-              <span>{blog.author || "Sellers King Info Tech"}</span>
+              <span>{blog.author || "SellersKing"}</span>
             </span>
             <span>·</span>
             <span className={styles.metaItem}>

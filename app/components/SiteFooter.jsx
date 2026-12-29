@@ -34,7 +34,7 @@ export default function SiteFooter() {
               <img className="footer-logo" src={business.footerLogoCdn || "/images/sellersking-logo.png"} alt={business.name} width={2172} height={724} />
             </Link>
             <div className="footer-intro">
-              <p>Shop smarter, live better.<br />With Sellersking Infotech PVT. LTD.</p>
+              <p>Shop smarter, live better.<br />With {business.name}.</p>
               <div className="footer-socials">
                 <a href={whatsappUrl()} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp"><FaWhatsapp /></a>
                 <a href={`tel:${business.phone}`} aria-label={`Call ${business.name}`}><FiPhone /></a>
@@ -87,7 +87,7 @@ export default function SiteFooter() {
           </div>
         </div>
         <div className="footer-credits">
-          <p>© {new Date().getFullYear()} Sellersking Infotech PVT. LTD. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} {business.name}. All rights reserved.</p>
           <p>Made with <span aria-label="love">♥</span> in West Bengal</p>
         </div>
       </div>

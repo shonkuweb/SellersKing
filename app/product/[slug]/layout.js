@@ -16,8 +16,9 @@ export async function generateMetadata({ params }) {
       };
     }
 
+    const plainDesc = product.description ? product.description.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : '';
     const title = `${product.title} | ${business.name}`;
-    const description = product.description ? product.description.slice(0, 160) : `View ${product.title} at ${business.name}.`;
+    const description = plainDesc ? plainDesc.slice(0, 160) : `View ${product.title} at ${business.name}.`;
 
     const ogImages = [product.image, product.image2].filter(Boolean).map(url => ({ url, alt: `${business.name} - ${product.title}` }));
     return {
