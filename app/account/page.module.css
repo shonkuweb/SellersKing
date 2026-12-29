@@ -87,6 +87,111 @@
   background: rgba(255, 255, 255, 0.25);
 }
 
+.coinsWalletCard {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px solid #fcd34d;
+  border-radius: 18px;
+  padding: 20px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 580px) {
+  .coinsWalletCard {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 18px;
+  }
+}
+
+.coinsWalletLeft {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.coinsIconBadge {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #f59e0b;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.coinsWalletLabel {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.coinsBalanceRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.coinsCount {
+  font-size: 22px;
+  font-weight: 800;
+  color: #78350f;
+}
+
+.coinsWorthPill {
+  background: #ffffff;
+  border: 1px solid #f59e0b;
+  color: #b45309;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.coinsRateBox {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coinsRateBox span {
+  font-size: 11px;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.coinsRateBox strong {
+  font-size: 14px;
+  color: #78350f;
+  font-weight: 800;
+}
+
+.orderCoinsPill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .quickActions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

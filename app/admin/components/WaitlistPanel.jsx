@@ -10,6 +10,7 @@ import {
   FiMail,
   FiRefreshCw,
   FiSearch,
+  FiSend,
   FiTrash2,
 } from "react-icons/fi";
 import styles from "./WaitlistPanel.module.css";
@@ -44,6 +45,9 @@ export default function WaitlistPanel({ active }) {
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [sendingId, setSendingId] = useState(null);
+  const [sendingAll, setSendingAll] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const loadWaitlist = useCallback(async () => {
     setLoading(true);
@@ -102,6 +106,40 @@ export default function WaitlistPanel({ active }) {
     URL.revokeObjectURL(url);
   };
 
+  const uninvitedCount = useMemo(
+    () => entries.filter((item) => !item.invitedAt).length,
+    [entries]
+  );
+
+  const sendInvites = async (targetId = null) => {
+    setError("");
+    setNotice("");
+    if (targetId) setSendingId(targetId);
+    else setSendingAll(true);
+    try {
+      const res = await fetch("/api/waitlist", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(targetId ? { id: targetId, resend: true } : { sendAllUninvited: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Unable to send invite emails.");
+      if (Array.isArray(data.entries)) setEntries(data.entries);
+      if (data.sentCount > 0) {
+        setNotice(`Sent ${data.sentCount} invite email${data.sentCount === 1 ? "" : "s"}${data.failedCount ? ` (${data.failedCount} failed)` : ""}.`);
+      } else if (data.failedCount > 0) {
+        setError(data.error || "Failed to send invite emails.");
+      } else {
+        setNotice("Everyone on the waitlist has already been invited.");
+      }
+    } catch (err) {
+      setError(err.message || "Unable to send invite emails.");
+    } finally {
+      setSendingId(null);
+      setSendingAll(false);
+    }
+  };
+
   const removeEntry = async (entry) => {
     if (!window.confirm(`Remove ${entry.email} from the waitlist?`)) return;
     setDeletingId(entry.id);
@@ -149,6 +187,16 @@ export default function WaitlistPanel({ active }) {
           </button>
           <button
             type="button"
+            className={styles.secondaryBtn}
+            onClick={() => sendInvites(null)}
+            disabled={sendingAll || uninvitedCount === 0}
+            title="Email download link to all uninvited waitlist signups"
+          >
+            <FiSend aria-hidden="true" />
+            <span>{sendingAll ? "Sending..." : `Send Pending (${uninvitedCount})`}</span>
+          </button>
+          <button
+            type="button"
             className={styles.primaryBtn}
             onClick={exportCsv}
             disabled={!entries.length}
@@ -176,6 +224,23 @@ export default function WaitlistPanel({ active }) {
         </div>
       )}
 
+      {notice && (
+        <div
+          style={{
+            background: "#f0fdf4",
+            border: "1px solid #bbf7d0",
+            color: "#166534",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            fontSize: "0.9rem",
+            fontWeight: 600,
+          }}
+          role="status"
+        >
+          {notice}
+        </div>
+      )}
+
       {loading ? (
         <div className={styles.emptyState}>Loading waitlist signups&hellip;</div>
       ) : filtered.length === 0 ? (
@@ -192,7 +257,8 @@ export default function WaitlistPanel({ active }) {
                 <th>Name</th>
                 <th>Email Address</th>
                 <th>Signed Up</th>
-                <th style={{ width: 120, textAlign: "right" }}>Actions</th>
+                <th>Invite Status</th>
+                <th style={{ width: 150, textAlign: "right" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -204,7 +270,20 @@ export default function WaitlistPanel({ active }) {
                     <a href={`mailto:${entry.email}`}>{entry.email}</a>
                   </td>
                   <td className={styles.dateCell}>{formatDate(entry.createdAt)}</td>
+                  <td className={styles.dateCell}>
+                    {entry.invitedAt ? `Sent ${formatDate(entry.invitedAt)}` : "Pending"}
+                  </td>
                   <td className={styles.actionCell}>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => sendInvites(entry.id)}
+                      disabled={sendingId === entry.id || sendingAll}
+                      title={entry.invitedAt ? "Resend invite email" : "Send invite email"}
+                      aria-label={`Send invite to ${entry.email}`}
+                    >
+                      <FiSend aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       className={styles.iconBtn}

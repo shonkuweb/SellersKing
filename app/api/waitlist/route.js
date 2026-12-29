@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../../../lib/prisma';
 import { isAdminRequest } from '../../../lib/admin-session.mjs';
+import { sendWaitlistInviteEmail } from '../../../lib/waitlist-email.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,16 +58,95 @@ export async function POST(request) {
     const alreadyExists = existing.some(item => String(item?.email || '').toLowerCase() === email);
 
     if (!alreadyExists) {
-      const next = [
-        {
-          id: randomUUID(),
-          name,
-          email,
-          createdAt: new Date().toISOString(),
-        },
-        ...existing,
-      ].slice(0, 5000);
+      const entryId = randomUUID();
+      const newEntry = {
+        id: entryId,
+        name,
+        email,
+        createdAt: new Date().toISOString(),
+        invitedAt: null,
+      };
+      const next = [newEntry, ...existing].slice(0, 5000);
 
+      await prisma.settings.upsert({
+        where: { key: WAITLIST_SETTINGS_KEY },
+        update: { value: JSON.stringify(next) },
+        create: { key: WAITLIST_SETTINGS_KEY, value: JSON.stringify(next) },
+      });
+
+      const emailResult = await sendWaitlistInviteEmail({ name, email });
+      if (emailResult.sent) {
+        const latest = await readWaitlist();
+        const updated = latest.map(item =>
+          item?.id === entryId ? { ...item, invitedAt: new Date().toISOString() } : item
+        );
+        await prisma.settings.upsert({
+          where: { key: WAITLIST_SETTINGS_KEY },
+          update: { value: JSON.stringify(updated) },
+          create: { key: WAITLIST_SETTINGS_KEY, value: JSON.stringify(updated) },
+        });
+      } else if (!emailResult.skipped) {
+        console.warn('Waitlist auto-invite failed:', emailResult.error);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      alreadyRegistered: alreadyExists,
+      message: 'Check your email! We have sent your SellersKing early access app download link.',
+    });
+  } catch (error) {
+    console.error('Waitlist signup error:', error);
+    return NextResponse.json(
+      { success: false, message: 'Unable to save your request right now. Please try again.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request) {
+  if (!(await isAdminRequest(request))) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {}
+
+  const targetId = typeof body?.id === 'string' ? body.id : null;
+  const resend = body?.resend === true;
+
+  try {
+    const existing = await readWaitlist();
+    const targets = targetId
+      ? existing.filter(item => String(item?.id) === targetId)
+      : existing.filter(item => resend || !item?.invitedAt);
+
+    if (targetId && targets.length === 0) {
+      return NextResponse.json({ error: 'Waitlist entry not found.' }, { status: 404 });
+    }
+
+    let sentCount = 0;
+    let failedCount = 0;
+    let lastError = '';
+    const sentIds = new Set();
+
+    for (const item of targets) {
+      const res = await sendWaitlistInviteEmail({ name: item.name, email: item.email });
+      if (res.sent) {
+        sentCount++;
+        sentIds.add(item.id);
+      } else {
+        failedCount++;
+        lastError = res.error || res.reason || 'Failed to send email.';
+      }
+    }
+
+    let next = existing;
+    if (sentIds.size > 0) {
+      const nowIso = new Date().toISOString();
+      next = existing.map(item => (sentIds.has(item.id) ? { ...item, invitedAt: nowIso } : item));
       await prisma.settings.upsert({
         where: { key: WAITLIST_SETTINGS_KEY },
         update: { value: JSON.stringify(next) },
@@ -75,16 +155,15 @@ export async function POST(request) {
     }
 
     return NextResponse.json({
-      success: true,
-      alreadyRegistered: alreadyExists,
-      message: 'You will receive an email from the SellersKing team with the app download link to be an early user in a few hours.',
+      success: failedCount === 0 || sentCount > 0,
+      sentCount,
+      failedCount,
+      error: failedCount > 0 && sentCount === 0 ? lastError : undefined,
+      entries: next,
     });
   } catch (error) {
-    console.error('Waitlist signup error:', error);
-    return NextResponse.json(
-      { success: false, message: 'Unable to save your request right now. Please try again.' },
-      { status: 500 }
-    );
+    console.error('Waitlist invite error:', error);
+    return NextResponse.json({ error: 'Unable to send waitlist invites.' }, { status: 500 });
   }
 }
 

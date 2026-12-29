@@ -27,6 +27,7 @@ import { DEFAULT_PRODUCT_HIGHLIGHTS, HIGHLIGHT_FIELD_META } from "../../../lib/p
 import { parseProductReviews } from "../../../lib/product-reviews.mjs";
 import { MAX_SEARCH_KEYWORDS, parseSearchKeywords, productMatchesSearch } from "../../../lib/product-search.mjs";
 import { collectColorImages, MAX_COLOR_IMAGES } from "../../../lib/product-colors.mjs";
+import RichDescription from "../../components/RichDescription";
 import styles from "./CategoriesPanel.module.css";
 import invStyles from "./InventoryPanel.module.css";
 
@@ -45,6 +46,7 @@ const blank = {
   price: "",
   oldPrice: "",
   gstPercent: "0",
+  rewardCoins: "0",
   size: "",
   sizes: [],
   colors: [],
@@ -93,11 +95,34 @@ export default function InventoryPanel() {
   const [newStateChargeFee, setNewStateChargeFee] = useState("");
   const [newPinCode, setNewPinCode] = useState("");
   const [newPinFee, setNewPinFee] = useState("");
+  const [descPreviewMode, setDescPreviewMode] = useState(false);
 
   const fileRef = useRef(null);
   const fileRef2 = useRef(null);
   const nameRef = useRef(null);
+  const descRef = useRef(null);
   const imageVersion = useRef(0);
+
+  const applyDescriptionTag = (openTag, closeTag, defaultInner = "Text") => {
+    const el = descRef.current;
+    const current = String(form?.description || "");
+    if (!el || typeof el.selectionStart !== "number") {
+      change("description", `${current}${current ? "\n" : ""}${openTag}${defaultInner}${closeTag}`);
+      return;
+    }
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = current.slice(start, end);
+    const inner = selected || defaultInner;
+    const next = `${current.slice(0, start)}${openTag}${inner}${closeTag}${current.slice(end)}`;
+    change("description", next);
+    setDescPreviewMode(false);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorPos = start + openTag.length + inner.length + closeTag.length;
+      el.setSelectionRange(cursorPos, cursorPos);
+    });
+  };
 
   const loadHighlightOptions = async () => {
     try {
@@ -239,6 +264,7 @@ export default function InventoryPanel() {
       pincodeDeliveryCharges: parseChargeMap(product.pincodeDeliveryCharges),
       oldPrice: product.oldPrice || "",
       gstPercent: product.gstPercent != null ? String(product.gstPercent) : "0",
+      rewardCoins: product.rewardCoins != null ? String(product.rewardCoins) : "0",
       image: product.image || "",
       image2: product.image2 || "",
       description: product.description || "",
@@ -649,6 +675,7 @@ export default function InventoryPanel() {
             ? String(product.oldPrice)
             : "",
         gstPercent: product.gstPercent != null ? String(product.gstPercent) : "0",
+        rewardCoins: product.rewardCoins != null ? String(product.rewardCoins) : "0",
         size: product.size || "",
         sizes,
         colors,
@@ -1070,6 +1097,24 @@ export default function InventoryPanel() {
               />
               <p className={styles.hint}>
                 GST percentage charged on this product&apos;s price (enter 0 if GST-exempt). Applied per item in cart, checkout, and invoice PDF.
+              </p>
+            </div>
+
+            <div>
+              <label className={styles.label} htmlFor="product-reward-coins">Reward Coins Earned Per Purchase</label>
+              <input
+                className={styles.nameInput}
+                id="product-reward-coins"
+                type="number"
+                min="0"
+                max="1000000"
+                step="1"
+                value={form.rewardCoins ?? "0"}
+                onChange={event => change("rewardCoins", event.target.value)}
+                placeholder="e.g. 10, 25, 50 (0 for none)"
+              />
+              <p className={styles.hint}>
+                Coins credited to the customer&apos;s account per unit bought (configure 1 Coin value in Store Settings → Coins &amp; Rewards).
               </p>
             </div>
 
@@ -1888,8 +1933,125 @@ export default function InventoryPanel() {
               </div>
             </div>
 
-            <label className={styles.label} htmlFor="product-description">Description (optional)</label>
-            <textarea className={styles.nameInput} id="product-description" rows={4} maxLength={10000} value={form.description || ""} onChange={event => change("description", event.target.value)} placeholder="Tell customers about this product" />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              <label className={styles.label} htmlFor="product-description" style={{ margin: 0 }}>Description (optional, supports &lt;h1&gt;–&lt;h6&gt; &amp; formatting)</label>
+              <button
+                type="button"
+                className={styles.secondary}
+                style={{ padding: "4px 10px", fontSize: 12 }}
+                onClick={() => setDescPreviewMode(prev => !prev)}
+              >
+                {descPreviewMode ? "Back to Edit" : "Preview Formatting"}
+              </button>
+            </div>
+            <div
+              role="toolbar"
+              aria-label="Description formatting"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 6,
+                padding: "8px 10px",
+                background: "#F8FAFC",
+                border: "1px solid #E2E8F0",
+                borderRadius: 10,
+                margin: "6px 0 8px",
+              }}
+            >
+              {["h1", "h2", "h3", "h4", "h5", "h6"].map(tag => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => applyDescriptionTag(`<${tag}>`, `</${tag}>`, "Heading")}
+                  style={{
+                    padding: "4px 8px",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    borderRadius: 6,
+                    border: "1px solid #CBD5E1",
+                    background: "#FFFFFF",
+                    color: "#0F172A",
+                    cursor: "pointer",
+                  }}
+                  title={`Wrap selection or insert <${tag}> heading`}
+                >
+                  {tag.toUpperCase()}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => applyDescriptionTag("<strong>", "</strong>", "Bold text")}
+                style={{ padding: "4px 9px", fontSize: 12, fontWeight: 800, borderRadius: 6, border: "1px solid #CBD5E1", background: "#FFFFFF", color: "#0F172A", cursor: "pointer" }}
+                title="Bold"
+              >
+                B
+              </button>
+              <button
+                type="button"
+                onClick={() => applyDescriptionTag("<em>", "</em>", "Italic text")}
+                style={{ padding: "4px 9px", fontSize: 12, fontStyle: "italic", fontWeight: 700, borderRadius: 6, border: "1px solid #CBD5E1", background: "#FFFFFF", color: "#0F172A", cursor: "pointer" }}
+                title="Italic"
+              >
+                I
+              </button>
+              <button
+                type="button"
+                onClick={() => applyDescriptionTag("<u>", "</u>", "Underlined text")}
+                style={{ padding: "4px 9px", fontSize: 12, textDecoration: "underline", fontWeight: 700, borderRadius: 6, border: "1px solid #CBD5E1", background: "#FFFFFF", color: "#0F172A", cursor: "pointer" }}
+                title="Underline"
+              >
+                U
+              </button>
+              <button
+                type="button"
+                onClick={() => applyDescriptionTag("<mark>", "</mark>", "Highlighted text")}
+                style={{ padding: "4px 8px", fontSize: 12, fontWeight: 700, borderRadius: 6, border: "1px solid #F59E0B", background: "#FEF3C7", color: "#78350F", cursor: "pointer" }}
+                title="Highlight text"
+              >
+                Highlight
+              </button>
+              <button
+                type="button"
+                onClick={() => applyDescriptionTag("<ul>\n  <li>", "</li>\n</ul>", "Bullet point")}
+                style={{ padding: "4px 8px", fontSize: 12, fontWeight: 600, borderRadius: 6, border: "1px solid #CBD5E1", background: "#FFFFFF", color: "#0F172A", cursor: "pointer" }}
+                title="Insert bullet list"
+              >
+                • List
+              </button>
+              <button
+                type="button"
+                onClick={() => applyDescriptionTag("<br>\n", "", "")}
+                style={{ padding: "4px 8px", fontSize: 12, fontWeight: 600, borderRadius: 6, border: "1px solid #CBD5E1", background: "#FFFFFF", color: "#0F172A", cursor: "pointer" }}
+                title="Line break"
+              >
+                Line Break
+              </button>
+            </div>
+            {descPreviewMode ? (
+              <div
+                style={{
+                  padding: 14,
+                  border: "1px solid #CBD5E1",
+                  borderRadius: 10,
+                  background: "#FFFFFF",
+                  minHeight: 110,
+                  marginBottom: 14,
+                }}
+              >
+                <RichDescription content={form.description || ""} emptyText="Nothing entered yet. Switch back to Edit to add formatted text." />
+              </div>
+            ) : (
+              <textarea
+                ref={descRef}
+                className={styles.nameInput}
+                id="product-description"
+                rows={5}
+                maxLength={10000}
+                value={form.description || ""}
+                onChange={event => change("description", event.target.value)}
+                placeholder="Tell customers about this product. Highlight text and click H1–H6, B, I, Highlight, or • List above!"
+              />
+            )}
 
             <h3 className={styles.fieldHeading}>Product information</h3>
             {[

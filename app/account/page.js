@@ -19,12 +19,15 @@ import {
 } from "react-icons/fi";
 import { FaWhatsapp } from "react-icons/fa";
 import { useCustomer } from "../context/CustomerContext";
+import { useStoreSettings } from "../context/StoreSettingsContext";
+import { coinsWorthRupees } from "../../lib/coins.mjs";
 import { business } from "../../lib/business.mjs";
 import styles from "./page.module.css";
 
 export default function AccountPage() {
   const router = useRouter();
   const { customer, isAuthenticated, isLoading, logout } = useCustomer();
+  const { coinsSettings } = useStoreSettings();
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [downloadingOrderId, setDownloadingOrderId] = useState(null);
@@ -100,6 +103,9 @@ export default function AccountPage() {
   };
 
   const initial = (customer.name ? customer.name[0] : customer.phone[0] || 'U').toUpperCase();
+  const customerCoins = Number(customer.coins) || 0;
+  const coinValueRupees = Number(customer.coinValueRupees ?? coinsSettings?.coinValueRupees ?? 1) || 0;
+  const coinsWorth = coinsWorthRupees(customerCoins, coinValueRupees);
 
   return (
     <div className={styles.container}>
@@ -136,6 +142,30 @@ export default function AccountPage() {
           <FiLogOut />
           <span>Log Out</span>
         </button>
+      </div>
+
+      {/* Coins Balance Card */}
+      <div className={styles.coinsWalletCard} aria-label="SellersKing Coins Wallet">
+        <div className={styles.coinsWalletLeft}>
+          <div className={styles.coinsIconBadge} aria-hidden="true">
+            <FiAward />
+          </div>
+          <div>
+            <span className={styles.coinsWalletLabel}>YOUR SELLERSKING COINS</span>
+            <div className={styles.coinsBalanceRow}>
+              <strong className={styles.coinsCount}>{customerCoins.toLocaleString('en-IN')} Coins</strong>
+              <span className={styles.coinsWorthPill}>
+                Worth ₹{coinsWorth.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className={styles.coinsRateBox}>
+          <span>Current Rate</span>
+          <strong>
+            1 Coin = ₹{coinValueRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </strong>
+        </div>
       </div>
 
       {/* Affiliate CTA Banner */}
@@ -258,6 +288,9 @@ export default function AccountPage() {
               <div className={styles.orderFooter}>
                 <div className={styles.orderTotal}>
                   <span>Total: ₹{order.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  {order.coinsEarned > 0 && (
+                    <span className={styles.orderCoinsPill}>+{order.coinsEarned} Coins earned</span>
+                  )}
                 </div>
                 <div className={styles.orderActions}>
                   {order.fulfillmentStatus === 'Delivered' && order.status === 'paid' && (

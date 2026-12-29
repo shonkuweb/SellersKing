@@ -53,8 +53,14 @@ COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modul
 COPY --from=builder --chown=nextjs:nodejs /app/dev.db ./dev.db
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
 
-# Additive migration scripts
+# Additive migration & Strata sync scripts
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/initialize-categories.cjs ./scripts/initialize-categories.cjs
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/strata-sync-worker.mjs ./scripts/strata-sync-worker.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/strata-backfill.mjs ./scripts/strata-backfill.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/lib/prisma.js ./lib/prisma.js
+COPY --from=builder --chown=nextjs:nodejs /app/lib/order-status.mjs ./lib/order-status.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/lib/strata-sync.mjs ./lib/strata-sync.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/lib/strata-backfill.mjs ./lib/strata-backfill.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/app/data/categories.json ./app/data/categories.json
 
 # Ensure persistent data folder exists with correct permissions

@@ -4,11 +4,13 @@ import Link from "next/link";
 import { whatsappUrl } from "../../../lib/business.mjs";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { FiCamera, FiCheck, FiCheckCircle, FiChevronDown, FiChevronLeft, FiChevronRight, FiHeart, FiImage, FiMapPin, FiMessageCircle, FiMinus, FiPackage, FiPlus, FiRefreshCw, FiTruck, FiX } from "react-icons/fi";
+import { FiAward, FiCamera, FiCheck, FiCheckCircle, FiChevronDown, FiChevronLeft, FiChevronRight, FiHeart, FiImage, FiMapPin, FiMessageCircle, FiMinus, FiPackage, FiPlus, FiRefreshCw, FiTruck, FiX } from "react-icons/fi";
 import { FaFacebookF, FaFire, FaStar, FaRegStar, FaTwitter } from "react-icons/fa";
 import { useCategories } from "../../hooks/useCategories";
 import { useCart } from "../../context/CartContext";
 import { useCustomer } from "../../context/CustomerContext";
+import { useStoreSettings } from "../../context/StoreSettingsContext";
+import { coinsWorthRupees, normalizeRewardCoins } from "../../../lib/coins.mjs";
 import ProductCard from "../../components/ProductCard";
 import PaymentMethods from "../../components/PaymentMethods";
 import RichDescription from "../../components/RichDescription";
@@ -39,6 +41,7 @@ export default function ProductPage() {
   const reviewDialogRef = useRef(null);
   const { addItem, products, productsLoading, productsError, showCartAfterAdd } = useCart();
   const { customer, deliveryLocation } = useCustomer();
+  const { coinsSettings } = useStoreSettings();
   const product = products.find(item => item.slug === slug);
 
   useEffect(() => {
@@ -300,6 +303,28 @@ export default function ProductPage() {
             {reviewCount > 0 ? <><span className={styles.stars} aria-hidden="true">{[1, 2, 3, 4, 5].map(star => star <= Math.round(rating) ? <FaStar key={star} /> : <FaRegStar key={star} />)}</span><span><strong>{rating.toFixed(1)}</strong> | {reviewCount} reviews</span></> : <span className={styles.noReviews}>No reviews yet</span>}
           </div>
           <div className={styles.price}><strong>Rs. {money(product.price)}</strong>{discount > 0 && <><del>Rs. {money(product.oldPrice)}</del><span>{discount}% OFF</span></>}{gstPercent > 0 && <span className={styles.gstBadge}>+ {gstPercent}% GST</span>}</div>
+          {coinsSettings?.enabled !== false && normalizeRewardCoins(product.rewardCoins) > 0 && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 12px',
+                borderRadius: '999px',
+                background: '#fffbeb',
+                border: '1px solid #fcd34d',
+                color: '#92400e',
+                fontSize: '13px',
+                fontWeight: 700,
+                marginBottom: '12px',
+              }}
+            >
+              <FiAward aria-hidden="true" />
+              <span>
+                Earn {normalizeRewardCoins(product.rewardCoins)} Coins (worth ₹{coinsWorthRupees(normalizeRewardCoins(product.rewardCoins), coinsSettings?.coinValueRupees ?? 1).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+              </span>
+            </div>
+          )}
           {variants.length > 0 ? (
             <div className={styles.sizeSection} aria-label="Available sizes">
               <span className={styles.sizeLabel}>Available Sizes:</span>

@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/prisma';
 import { normalizePhone, verifyPassword, hashPassword } from '../../../../../lib/customer-auth.mjs';
 import { createCustomerSession } from '../../../../../lib/customer-session.mjs';
+import { getStoredCoinsSettings } from '../../../../../lib/coins.mjs';
+import { enqueueCustomerSync, scheduleStrataSyncFlush } from '../../../../../lib/strata-sync.mjs';
 
 export async function POST(request) {
   try {
@@ -27,18 +29,23 @@ export async function POST(request) {
     // Default demo user fallback: 1234567890 / password123
     if (phone === '1234567890' && (password === 'password123' || rawPassword === 'password123')) {
       if (!customer) {
-        customer = await prisma.customer.create({
-          data: {
-            id: 'demo-user-1234567890',
-            phone: '1234567890',
-            passwordHash: hashPassword('password123'),
-            name: 'Demo User',
-            email: 'demo@sellersking.in',
-            state: 'West Bengal',
-            pincode: '700001',
-            isBanned: false,
-          }
+        customer = await prisma.$transaction(async (tx) => {
+          const created = await tx.customer.create({
+            data: {
+              id: 'demo-user-1234567890',
+              phone: '1234567890',
+              passwordHash: hashPassword('password123'),
+              name: 'Demo User',
+              email: 'demo@sellersking.in',
+              state: 'West Bengal',
+              pincode: '700001',
+              isBanned: false,
+            }
+          });
+          await enqueueCustomerSync(tx, created);
+          return created;
         });
+        scheduleStrataSyncFlush();
       } else if (!verifyPassword(password, customer.passwordHash) && !verifyPassword('password123', customer.passwordHash)) {
         customer = await prisma.customer.update({
           where: { id: customer.id },
@@ -81,6 +88,8 @@ export async function POST(request) {
       pincode: customer.pincode || '',
     });
 
+    const coinsSettings = await getStoredCoinsSettings(prisma);
+
     const response = NextResponse.json({
       success: true,
       message: 'Logged in successfully!',
@@ -90,6 +99,9 @@ export async function POST(request) {
         name: customer.name || '',
         state: customer.state || '',
         pincode: customer.pincode || '',
+        coins: Number(customer.coins) || 0,
+        coinValueRupees: coinsSettings.coinValueRupees,
+        coinsEnabled: coinsSettings.enabled,
       }
     });
 

@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../../../lib/prisma';
 import { isAdminRequest } from '../../../lib/admin-session.mjs';
 import { uploadDataUrlToR2 } from '../../../lib/r2.mjs';
+import { enqueueProductStockSync, scheduleStrataSyncFlush } from '../../../lib/strata-sync.mjs';
 import { parseProductReviews, validateProductReviewsInput } from '../../../lib/product-reviews.mjs';
 import { normalizeGstPercent } from '../../../lib/gst.mjs';
+import { normalizeRewardCoins } from '../../../lib/coins.mjs';
 import { parseSearchKeywords, validateSearchKeywordsInput } from '../../../lib/product-search.mjs';
 import { parseChargeMap } from '../../../lib/indian-regions.mjs';
 import { collectColorImages, normalizeProductColors } from '../../../lib/product-colors.mjs';
@@ -35,6 +37,7 @@ function publicProduct(product) {
   const productReviews = parseProductReviews(product.productReviews);
   const searchKeywords = parseSearchKeywords(product.searchKeywords);
   const gstPercent = normalizeGstPercent(product.gstPercent);
+  const rewardCoins = normalizeRewardCoins(product.rewardCoins);
   const stateDeliveryCharges = parseChargeMap(product.stateDeliveryCharges);
   const pincodeDeliveryCharges = parseChargeMap(product.pincodeDeliveryCharges);
   const deliveryCharge = product.deliveryCharge != null && Number.isFinite(Number(product.deliveryCharge))
@@ -43,6 +46,7 @@ function publicProduct(product) {
   return {
     ...product,
     gstPercent,
+    rewardCoins,
     deliveryCharge,
     stateDeliveryCharges,
     pincodeDeliveryCharges,
@@ -87,6 +91,12 @@ async function save(request, update) {
     const gstNum = Number(data.gstPercent);
     if (!Number.isFinite(gstNum) || gstNum < 0 || gstNum > 100) {
       return NextResponse.json({ error: 'GST percentage must be a valid number between 0 and 100.' }, { status: 400 });
+    }
+  }
+  if (data.rewardCoins != null && data.rewardCoins !== '') {
+    const coinNum = Number(data.rewardCoins);
+    if (!Number.isInteger(coinNum) || coinNum < 0 || coinNum > 1000000) {
+      return NextResponse.json({ error: 'Reward coins must be a whole number between 0 and 1,000,000.' }, { status: 400 });
     }
   }
   let categoryIds = Array.isArray(data.categoryIds)
@@ -329,6 +339,9 @@ async function save(request, update) {
       gstPercent: data.gstPercent === undefined && existing
         ? normalizeGstPercent(existing.gstPercent)
         : normalizeGstPercent(data.gstPercent),
+      rewardCoins: data.rewardCoins === undefined && existing
+        ? normalizeRewardCoins(existing.rewardCoins)
+        : normalizeRewardCoins(data.rewardCoins),
       size: computedSizeStr || (data.size !== undefined ? sizeValue : (existing ? existing.size : null)),
       adeniumOptions: data.sizes !== undefined || data.adeniumOptions !== undefined
         ? adeniumOptionsJson
@@ -347,13 +360,18 @@ async function save(request, update) {
     }
     fields.soldLast24Hours = data.soldLast24Hours === undefined && existing ? existing.soldLast24Hours : data.soldLast24Hours == null || data.soldLast24Hours === '' ? null : Number(data.soldLast24Hours);
     fields.demoMetrics = data.demoMetrics ?? existing?.demoMetrics ?? true;
-    const product = update
-      ? await prisma.product.update({ where: { id }, data: fields })
-      : await prisma.product.create({ data: { id, slug: `${baseSlug}-${id.slice(0, 8)}`, rating: 0, reviews: 0, ...fields } });
-    await prisma.productCategory.deleteMany({ where: { productId: id } });
-    await prisma.productCategory.createMany({
-      data: categoryIds.map(catId => ({ productId: id, categoryId: catId })),
+    const product = await prisma.$transaction(async (tx) => {
+      const saved = update
+        ? await tx.product.update({ where: { id }, data: fields })
+        : await tx.product.create({ data: { id, slug: `${baseSlug}-${id.slice(0, 8)}`, rating: 0, reviews: 0, ...fields } });
+      await tx.productCategory.deleteMany({ where: { productId: id } });
+      await tx.productCategory.createMany({
+        data: categoryIds.map(catId => ({ productId: id, categoryId: catId })),
+      });
+      await enqueueProductStockSync(tx, saved, { previousProduct: existing });
+      return saved;
     });
+    scheduleStrataSyncFlush();
     return NextResponse.json({ product: publicProduct(product) }, { status: update ? 200 : 201 });
   } catch {
     return NextResponse.json({ error: 'Unable to save product. Please try again.' }, { status: 500 });
@@ -369,8 +387,19 @@ export async function DELETE(request) {
   const id = url.searchParams.get('id');
   if (!slug && !id) return NextResponse.json({ error: 'Product slug or ID is required.' }, { status: 400 });
   try {
-    if (id) await prisma.product.delete({ where: { id } });
-    else await prisma.product.delete({ where: { slug } });
+    await prisma.$transaction(async (tx) => {
+      const target = id
+        ? await tx.product.findUnique({ where: { id } })
+        : await tx.product.findUnique({ where: { slug } });
+      if (!target) {
+        const notFoundErr = new Error('Product not found.');
+        notFoundErr.code = 'P2025';
+        throw notFoundErr;
+      }
+      await tx.product.delete({ where: { id: target.id } });
+      await enqueueProductStockSync(tx, target, { retired: true });
+    });
+    scheduleStrataSyncFlush();
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json({ error: error.code === 'P2025' ? 'Product not found.' : 'Unable to delete product.' }, { status: error.code === 'P2025' ? 404 : 500 });

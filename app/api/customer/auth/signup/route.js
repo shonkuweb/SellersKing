@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/prisma';
 import { hashPassword, isValidPhone, normalizePhone } from '../../../../../lib/customer-auth.mjs';
 import { createCustomerSession } from '../../../../../lib/customer-session.mjs';
+import { getStoredCoinsSettings } from '../../../../../lib/coins.mjs';
+import { enqueueCustomerSync, scheduleStrataSyncFlush } from '../../../../../lib/strata-sync.mjs';
 
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { name, password, confirmPassword, state, pincode } = body;
+    const { name, email, address, password, confirmPassword, state, pincode } = body;
     const rawPhone = body.phone;
 
     const phone = normalizePhone(rawPhone);
@@ -33,6 +35,8 @@ export async function POST(request) {
     }
 
     const cleanName = typeof name === 'string' ? name.trim().slice(0, 100) : '';
+    const cleanEmail = typeof email === 'string' ? email.trim().slice(0, 150) : '';
+    const cleanAddress = typeof address === 'string' ? address.trim().slice(0, 1000) : '';
 
     // Check if phone already registered
     const existing = await prisma.customer.findUnique({
@@ -47,17 +51,24 @@ export async function POST(request) {
     }
 
     const passwordHash = hashPassword(password);
-    const customer = await prisma.customer.create({
-      data: {
-        phone,
-        passwordHash,
-        name: cleanName || null,
-        state: cleanState,
-        pincode: cleanPincode,
-        lastLoginAt: new Date(),
-        lastActiveAt: new Date(),
-      }
+    const customer = await prisma.$transaction(async (tx) => {
+      const created = await tx.customer.create({
+        data: {
+          phone,
+          passwordHash,
+          name: cleanName || null,
+          email: cleanEmail || null,
+          address: cleanAddress || null,
+          state: cleanState,
+          pincode: cleanPincode,
+          lastLoginAt: new Date(),
+          lastActiveAt: new Date(),
+        }
+      });
+      await enqueueCustomerSync(tx, created);
+      return created;
     });
+    scheduleStrataSyncFlush();
 
     const token = await createCustomerSession({
       id: customer.id,
@@ -67,6 +78,8 @@ export async function POST(request) {
       pincode: customer.pincode || '',
     });
 
+    const coinsSettings = await getStoredCoinsSettings(prisma);
+
     const response = NextResponse.json({
       success: true,
       message: 'Account created successfully!',
@@ -74,8 +87,13 @@ export async function POST(request) {
         id: customer.id,
         phone: customer.phone,
         name: customer.name || '',
+        email: customer.email || '',
+        address: customer.address || '',
         state: customer.state || '',
         pincode: customer.pincode || '',
+        coins: Number(customer.coins) || 0,
+        coinValueRupees: coinsSettings.coinValueRupees,
+        coinsEnabled: coinsSettings.enabled,
       }
     }, { status: 201 });
 

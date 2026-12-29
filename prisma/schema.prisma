@@ -23,6 +23,7 @@ model Product {
   searchKeywords String? // Stored as JSON string array of up to 10 search keywords
   price          String
   gstPercent     Float   @default(0)
+  rewardCoins    Int     @default(0)
   order          Int     @default(0)
   description    String?
   size           String?
@@ -118,6 +119,8 @@ model Order {
   couponCode          String?
   affiliateId         String?
   affiliate           AffiliateAccount? @relation(fields: [affiliateId], references: [id], onDelete: SetNull)
+  coinsEarned         Int      @default(0)
+  coinsCredited       Boolean  @default(false)
   paidAt              DateTime?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -198,6 +201,7 @@ model Customer {
   address      String?
   state        String?
   pincode      String?
+  coins        Int       @default(0)
   isBanned     Boolean   @default(false)
   banReason    String?
   bannedAt     DateTime?
@@ -231,4 +235,45 @@ model BlogPost {
 
   @@index([isPublished, createdAt])
   @@index([slug])
+}
+
+model StrataSyncState {
+  entityType String
+  entityId   String
+  version    Int      @default(0)
+  lastHash   String?
+  updatedAt  DateTime @updatedAt
+
+  @@id([entityType, entityId])
+}
+
+model StrataOutbox {
+  id             String    @id @default(uuid())
+  entityType     String
+  entityId       String
+  version        Int
+  payloadJson    String
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  nextRetryAt    DateTime  @default(now())
+  lastHttpStatus Int?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  sentAt         DateTime?
+
+  @@unique([entityType, entityId, version])
+  @@index([status, nextRetryAt])
+  @@index([entityType, entityId, status])
+}
+
+model StrataProcessedCommand {
+  commandId        String   @id
+  orderId          String
+  requestedStatus  String
+  outcome          String
+  resultingVersion Int?
+  processedAt      DateTime @default(now())
+
+  @@index([orderId, processedAt])
 }

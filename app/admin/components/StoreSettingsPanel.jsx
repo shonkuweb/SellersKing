@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { FiArrowUpRight, FiImage, FiList, FiLock, FiNavigation, FiPercent, FiTag, FiTruck, FiVideo, FiX } from "react-icons/fi";
+import { FiArrowUpRight, FiAward, FiImage, FiList, FiLock, FiNavigation, FiPercent, FiTag, FiTruck, FiVideo, FiX } from "react-icons/fi";
 import { FaWhatsapp } from "react-icons/fa";
 import VideoSettingsEditor from "./VideoSettingsEditor";
 import HeroSettingsEditor from "./HeroSettingsEditor";
 import DeliverySettingsEditor from "./DeliverySettingsEditor";
+import CoinsSettingsEditor from "./CoinsSettingsEditor";
 import PasswordSettingsEditor from "./PasswordSettingsEditor";
 import OffersSettingsEditor from "./OffersSettingsEditor";
 import NavbarSettingsEditor from "./NavbarSettingsEditor";
@@ -18,6 +19,7 @@ const settings = [
   { id: 'offers', title: 'Offers & Discounts', description: 'Announcement bar text, discount rules and progress nudges', icon: FiPercent },
   { id: 'hero', title: 'Hero Banner Editing', description: 'Banner images and homepage tickers', icon: FiImage },
   { id: 'delivery', title: 'Delivery & Shipping', description: 'Standard charges and free delivery conditions', icon: FiTruck },
+  { id: 'coins', title: 'Coins & Rewards', description: 'Set real money value per coin and customer rewards status', icon: FiAward },
   { id: 'highlights', title: 'Product Highlights', description: 'Dropdown options for Replacement, Delivery, Support and Packaging', icon: FiList },
   { id: 'brands', title: 'Brand Names', description: 'Pre-configure brand names for the product dropdown', icon: FiTag },
   { id: 'password', title: 'Password Update', description: 'Update admin panel login password', icon: FiLock },
@@ -71,6 +73,7 @@ export default function StoreSettingsPanel({ active }) {
         {selected === 'offers' && <OffersSettingsEditor onSavingChange={setSaving} />}
         {selected === 'hero' && <HeroSettingsEditor onSavingChange={setSaving} />}
         {selected === 'delivery' && <DeliverySettingsEditor onSavingChange={setSaving} />}
+        {selected === 'coins' && <CoinsSettingsEditor onSavingChange={setSaving} />}
         {selected === 'highlights' && <ProductHighlightsEditor onSavingChange={setSaving} />}
         {selected === 'brands' && <BrandSettingsEditor onSavingChange={setSaving} />}
         {selected === 'password' && <PasswordSettingsEditor onSavingChange={setSaving} />}

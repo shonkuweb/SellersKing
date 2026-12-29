@@ -67,6 +67,7 @@ try {
         colors: 'TEXT',
         productReviews: 'TEXT',
         gstPercent: 'REAL DEFAULT 0',
+        rewardCoins: 'INTEGER NOT NULL DEFAULT 0',
         brandName: 'TEXT',
         searchKeywords: 'TEXT',
       };
@@ -216,6 +217,7 @@ try {
       if (!customerColumns.some(col => col.name === 'bannedAt')) db.exec('ALTER TABLE "Customer" ADD COLUMN "bannedAt" DATETIME');
       if (!customerColumns.some(col => col.name === 'lastActiveAt')) db.exec('ALTER TABLE "Customer" ADD COLUMN "lastActiveAt" DATETIME');
       if (!customerColumns.some(col => col.name === 'lastLoginAt')) db.exec('ALTER TABLE "Customer" ADD COLUMN "lastLoginAt" DATETIME');
+      if (!customerColumns.some(col => col.name === 'coins')) db.exec('ALTER TABLE "Customer" ADD COLUMN "coins" INTEGER NOT NULL DEFAULT 0');
     }
 
     // Seed default demo user account: 1234567890 / password123
@@ -246,6 +248,8 @@ try {
     if (!orderColumns.some(column => column.name === 'orderNumber')) db.exec('ALTER TABLE "Order" ADD COLUMN "orderNumber" INTEGER');
     if (!orderColumns.some(column => column.name === 'couponCode')) db.exec('ALTER TABLE "Order" ADD COLUMN "couponCode" TEXT');
     if (!orderColumns.some(column => column.name === 'affiliateId')) db.exec('ALTER TABLE "Order" ADD COLUMN "affiliateId" TEXT');
+    if (!orderColumns.some(column => column.name === 'coinsEarned')) db.exec('ALTER TABLE "Order" ADD COLUMN "coinsEarned" INTEGER NOT NULL DEFAULT 0');
+    if (!orderColumns.some(column => column.name === 'coinsCredited')) db.exec('ALTER TABLE "Order" ADD COLUMN "coinsCredited" BOOLEAN NOT NULL DEFAULT false');
     db.exec('CREATE INDEX IF NOT EXISTS "Order_affiliateId_idx" ON "Order"("affiliateId")');
     db.exec('CREATE INDEX IF NOT EXISTS "Order_couponCode_idx" ON "Order"("couponCode")');
 
@@ -402,6 +406,43 @@ try {
       }
       db.prepare('INSERT INTO Settings (key, value) VALUES (?, ?)').run(key, 'complete');
     }
+
+    // Strata ERP durable sync state & outbox tables
+    db.exec(`CREATE TABLE IF NOT EXISTS "StrataSyncState" (
+      "entityType" TEXT NOT NULL,
+      "entityId" TEXT NOT NULL,
+      "version" INTEGER NOT NULL DEFAULT 0,
+      "lastHash" TEXT,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY ("entityType", "entityId")
+    );
+    CREATE TABLE IF NOT EXISTS "StrataOutbox" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "entityType" TEXT NOT NULL,
+      "entityId" TEXT NOT NULL,
+      "version" INTEGER NOT NULL,
+      "payloadJson" TEXT NOT NULL,
+      "status" TEXT NOT NULL DEFAULT 'pending',
+      "attempts" INTEGER NOT NULL DEFAULT 0,
+      "nextRetryAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "lastHttpStatus" INTEGER,
+      "lastError" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "sentAt" DATETIME
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS "StrataOutbox_entityType_entityId_version_key" ON "StrataOutbox"("entityType", "entityId", "version");
+    CREATE INDEX IF NOT EXISTS "StrataOutbox_status_nextRetryAt_idx" ON "StrataOutbox"("status", "nextRetryAt");
+    CREATE INDEX IF NOT EXISTS "StrataOutbox_entityType_entityId_status_idx" ON "StrataOutbox"("entityType", "entityId", "status");
+    CREATE TABLE IF NOT EXISTS "StrataProcessedCommand" (
+      "commandId" TEXT NOT NULL PRIMARY KEY,
+      "orderId" TEXT NOT NULL,
+      "requestedStatus" TEXT NOT NULL,
+      "outcome" TEXT NOT NULL,
+      "resultingVersion" INTEGER,
+      "processedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS "StrataProcessedCommand_orderId_processedAt_idx" ON "StrataProcessedCommand"("orderId", "processedAt");`);
   })();
   console.log('Category database ready.');
 } finally { db.close(); }

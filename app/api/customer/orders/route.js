@@ -69,6 +69,8 @@ export async function GET(request) {
         discount: discountPaise / 100,
         shipping: order.shipping / 100,
         total: order.total / 100,
+        coinsEarned: Number(order.coinsEarned) || 0,
+        coinsCredited: Boolean(order.coinsCredited),
         paidAt: order.paidAt,
         createdAt: order.createdAt,
       };
