@@ -447,7 +447,7 @@ export default function AccountsPanel({ active }) {
           onClick={() => setSubTab("all")}
         >
           <span>All Accounts</span>
-          <span className={styles.badgePill}>{accounts.length}</span>
+          <span className={styles.badgePill}>{accounts.length + INTERNAL_TESTERS.length}</span>
         </button>
 
         <button
@@ -599,20 +599,20 @@ export default function AccountsPanel({ active }) {
                         </td>
                         <td style={{ padding: "10px 14px" }}>
                           <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              padding: "3px 9px",
-                              borderRadius: "999px",
-                              background: "#fef3c7",
-                              border: "1px solid #fcd34d",
-                              color: "#92400e",
-                              fontSize: "11.5px",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {tester.label}
-                          </span>
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "3px 9px",
+                    borderRadius: "999px",
+                    background: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    color: "#1d4ed8",
+                    fontSize: "11.5px",
+                    fontWeight: 700,
+                  }}
+                >
+                  {tester.label}
+                </span>
                         </td>
                       </tr>
                     ))}
@@ -636,7 +636,7 @@ export default function AccountsPanel({ active }) {
             Retry
           </button>
         </div>
-      ) : filteredAccounts.length === 0 ? (
+      ) : filteredAccounts.length === 0 && (subTab !== "all" || INTERNAL_TESTERS.filter(t => !search.trim() || t.name.toLowerCase().includes(search.trim().toLowerCase()) || t.email.toLowerCase().includes(search.trim().toLowerCase()) || t.label.toLowerCase().includes(search.trim().toLowerCase())).length === 0) ? (
         <div className={styles.emptyState}>
           <FiUsers className={styles.emptyIcon} />
           <h3 className={styles.emptyTitle}>No matching accounts found</h3>
@@ -874,6 +874,74 @@ export default function AccountsPanel({ active }) {
               </article>
             );
           })}
+          {subTab === "all" &&
+            INTERNAL_TESTERS.filter((t) => {
+              const q = search.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                t.name.toLowerCase().includes(q) ||
+                t.email.toLowerCase().includes(q) ||
+                t.label.toLowerCase().includes(q)
+              );
+            }).map((tester) => {
+              const initials = tester.name
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((p) => p[0])
+                .join("")
+                .toUpperCase();
+              return (
+                <article key={tester.id} className={styles.accountCard}>
+                  <div className={styles.cardTop}>
+                    <div className={styles.avatarWrap}>
+                      <div className={styles.avatar}>{initials}</div>
+                    </div>
+                    <div className={styles.identity}>
+                      <div className={styles.nameRow}>
+                        <h3 className={styles.customerName}>{tester.name}</h3>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "#ecfdf5",
+                            border: "1px solid #a7f3d0",
+                            color: "#047857",
+                            fontSize: "11px",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {tester.status}
+                        </span>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            background: "#eff6ff",
+                            border: "1px solid #bfdbfe",
+                            color: "#1d4ed8",
+                            fontSize: "11px",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {tester.label}
+                        </span>
+                      </div>
+                      <div className={styles.metaRow}>
+                        <span className={styles.metaItem}>
+                          <FiMail aria-hidden="true" />
+                          <span>{tester.email}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
         </div>
       )}
 
