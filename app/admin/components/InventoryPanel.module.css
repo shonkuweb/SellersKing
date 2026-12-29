@@ -598,6 +598,31 @@
   color: #2563EB;
 }
 
+.btnActionDuplicate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btnActionDuplicate:hover:not(:disabled) {
+  background: #f0fdf4;
+  border-color: #16a34a;
+  color: #15803d;
+}
+
+.btnActionDuplicate:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btnActionDelete {
   display: inline-flex;
   align-items: center;

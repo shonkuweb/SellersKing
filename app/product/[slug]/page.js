@@ -9,6 +9,7 @@ import { FaFacebookF, FaFire, FaStar, FaRegStar, FaTwitter } from "react-icons/f
 import { useCategories } from "../../hooks/useCategories";
 import { useCart } from "../../context/CartContext";
 import { useCustomer } from "../../context/CustomerContext";
+import { useStoreSettings } from "../../context/StoreSettingsContext";
 import ProductCard from "../../components/ProductCard";
 import PaymentMethods from "../../components/PaymentMethods";
 import { getStateFromPincode, isProductDeliverableToLocation, isProductVisibleToLocation } from "../../../lib/indian-regions.mjs";
@@ -38,6 +39,7 @@ export default function ProductPage() {
   const reviewDialogRef = useRef(null);
   const { addItem, products, productsLoading, productsError, showCartAfterAdd } = useCart();
   const { customer, deliveryLocation } = useCustomer();
+  const { deliverySettings } = useStoreSettings();
   const product = products.find(item => item.slug === slug);
 
   useEffect(() => {
@@ -481,7 +483,54 @@ export default function ProductPage() {
           <PaymentMethods />
           {highlights.length > 0 && <div className={styles.highlights}>{highlights.map(([text, Icon], index) => <div key={index}><Icon aria-hidden="true" /><span>{text}</span></div>)}</div>}
           <div className={styles.accordions}>
-            {[['Product Description', product.description], ['Specifications & Details', product.plantCare], ['Delivery & Returns', product.deliveryReturns]].map(([title, content], index) => <details key={`${product.id}-${title}`} open={index === 0}><summary>{title}<FiChevronDown aria-hidden="true" /></summary><p>{content || 'Information has not been provided yet.'}</p></details>)}
+            {[['Product Description', product.description], ['Specifications & Details', product.plantCare]].map(([title, content], index) => (
+              <details key={`${product.id}-${title}`} open={index === 0}>
+                <summary>{title}<FiChevronDown aria-hidden="true" /></summary>
+                <p>{content || 'Information has not been provided yet.'}</p>
+              </details>
+            ))}
+            <details key={`${product.id}-delivery-returns`}>
+              <summary>Delivery &amp; Returns<FiChevronDown aria-hidden="true" /></summary>
+              <div className={styles.deliveryReturnsBody}>
+                {product.deliveryReturns && product.deliveryReturns.trim() ? (
+                  <p>{product.deliveryReturns}</p>
+                ) : (
+                  <div className={styles.policySummaryList}>
+                    <div className={styles.policySummaryItem}>
+                      <FiTruck aria-hidden="true" className={styles.policySummaryIcon} />
+                      <div>
+                        <strong>Shipping &amp; Delivery</strong>
+                        <p>
+                          Dispatched within 24–48 hours. Estimated delivery is 2–4 business days (West Bengal &amp; Eastern zones), 3–5 days (Metro cities), and 4–7 days (Rest of India).
+                          {deliverySettings && typeof deliverySettings.deliveryCharge === 'number' && typeof deliverySettings.freeDeliveryThreshold === 'number' && (
+                            <>
+                              {' '}Standard shipping is ₹{deliverySettings.deliveryCharge.toLocaleString('en-IN')}
+                              {deliverySettings.freeDeliveryThreshold > 0
+                                ? ` (free on orders of ₹${deliverySettings.freeDeliveryThreshold.toLocaleString('en-IN')} or more)`
+                                : ''}
+                              , with exact rates confirmed at checkout.
+                            </>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <div className={styles.policySummaryItem}>
+                      <FiRefreshCw aria-hidden="true" className={styles.policySummaryIcon} />
+                      <div>
+                        <strong>Returns &amp; Replacements</strong>
+                        <p>
+                          7-day return or replacement for defective, damaged, or incorrect items. For transit damage, please share photos or an unboxing video within 48 hours of delivery. Approved refunds are processed within 5–7 business days to your original payment method.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <div className={styles.policyLinksRow}>
+                  <Link href="/shipping-and-delivery">Shipping &amp; Delivery Policy</Link>
+                  <Link href="/cancellation-and-refund">Cancellation &amp; Refund Policy</Link>
+                </div>
+              </div>
+            </details>
           </div>
         </section>
       </div>

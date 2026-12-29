@@ -7,6 +7,7 @@ import {
   FiArrowUp,
   FiBox,
   FiCheck,
+  FiCopy,
   FiEdit2,
   FiGrid,
   FiImage,
@@ -585,6 +586,104 @@ export default function InventoryPanel() {
       setProducts(current => form.id ? current.map(p => p.id === form.id ? data.product : p) : [...current, data.product]);
       setNotice(form.id ? "Product updated." : "Product added.");
       close();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const duplicateProduct = async product => {
+    setSaving(true);
+    setError("");
+    try {
+      const suffix = " (Copy)";
+      const baseTitle = String(product.title || "Product").trim().slice(0, 120 - suffix.length).trim();
+      const duplicateTitle = `${baseTitle}${suffix}`;
+
+      let catIds = Array.isArray(product.categoryIds) ? [...product.categoryIds] : [];
+      if (!catIds.length && product.categoryId) catIds = [product.categoryId];
+
+      let sizes = [];
+      if (Array.isArray(product.sizes) && product.sizes.length > 0) {
+        sizes = product.sizes.map((item, idx) => ({
+          id: String(idx + 1),
+          size: item.size || "",
+          price: String(item.price ?? product.price ?? "0"),
+          inStock: item.inStock !== false,
+        }));
+      } else if (product.adeniumOptions && typeof product.adeniumOptions === "object") {
+        sizes = Object.entries(product.adeniumOptions).map(([size, val], idx) => ({
+          id: String(idx + 1),
+          size,
+          price: typeof val === "object" && val !== null ? String(val.price) : String(val),
+          inStock: typeof val === "object" && val !== null ? val.inStock !== false : true,
+        }));
+      }
+
+      const colors = Array.isArray(product.colors)
+        ? product.colors.map((c, idx) => {
+            const imgs = collectColorImages(c);
+            return {
+              id: String(c.id || idx + 1),
+              name: c.name || "",
+              hex: c.hex || "#10B981",
+              image: imgs[0] || "",
+              images: imgs,
+              inStock: c.inStock !== false,
+            };
+          })
+        : [];
+
+      const payload = {
+        title: duplicateTitle,
+        brandName: product.brandName || "",
+        searchKeywords: parseSearchKeywords(product.searchKeywords),
+        categoryId: product.categoryId || catIds[0] || "",
+        categoryIds: catIds,
+        price: String(product.price ?? "0"),
+        oldPrice:
+          product.oldPrice != null &&
+          product.oldPrice !== "" &&
+          Number(product.oldPrice) > Number(product.price)
+            ? String(product.oldPrice)
+            : "",
+        gstPercent: product.gstPercent != null ? String(product.gstPercent) : "0",
+        size: product.size || "",
+        sizes,
+        colors,
+        productReviews: parseProductReviews(product.productReviews),
+        description: product.description || "",
+        image: product.image || "",
+        image2: product.image2 || "",
+        inStock: product.inStock !== false,
+        isPublished: product.isPublished !== false,
+        shippingScope: product.shippingScope || "all_india",
+        deliveryStates: product.deliveryStates || "",
+        deliveryPincodes: product.deliveryPincodes || "",
+        deliveryCharge: product.deliveryCharge != null ? String(product.deliveryCharge) : "",
+        stateDeliveryCharges: parseChargeMap(product.stateDeliveryCharges),
+        pincodeDeliveryCharges: parseChargeMap(product.pincodeDeliveryCharges),
+        plantCare: product.plantCare || "",
+        deliveryReturns: product.deliveryReturns || "",
+        deliveryNote: product.deliveryNote || "",
+        replacementInfo: product.replacementInfo || "",
+        deliveryInfo: product.deliveryInfo || "",
+        supportInfo: product.supportInfo || "",
+        packagingInfo: product.packagingInfo || "",
+        soldLast24Hours: product.soldLast24Hours != null ? Number(product.soldLast24Hours) : "",
+        demoMetrics: product.demoMetrics !== false,
+      };
+
+      const response = await fetch("/api/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to duplicate product.");
+      setProducts(current => [...current, data.product]);
+      setNotice(`Duplicated "${product.title}" as "${data.product.title}". You can edit its details anytime.`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -2153,6 +2252,16 @@ export default function InventoryPanel() {
                         </button>
                         <button
                           type="button"
+                          className={invStyles.btnActionDuplicate}
+                          aria-label={`Duplicate ${product.title}`}
+                          title="Duplicate product"
+                          disabled={saving || processing}
+                          onClick={() => duplicateProduct(product)}
+                        >
+                          <FiCopy aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
                           className={invStyles.btnActionEdit}
                           aria-label={`Edit ${product.title}`}
                           disabled={saving || processing}
@@ -2333,6 +2442,16 @@ export default function InventoryPanel() {
                               aria-label={`Move ${product.title} down`}
                             >
                               <FiArrowDown />
+                            </button>
+                            <button
+                              type="button"
+                              className={invStyles.btnActionDuplicate}
+                              onClick={() => duplicateProduct(product)}
+                              disabled={saving || processing}
+                              title="Duplicate product"
+                              aria-label={`Duplicate ${product.title}`}
+                            >
+                              <FiCopy aria-hidden="true" />
                             </button>
                             <button
                               type="button"
