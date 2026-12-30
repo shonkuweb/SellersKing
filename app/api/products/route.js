@@ -9,11 +9,26 @@ import { normalizeGstPercent } from '../../../lib/gst.mjs';
 import { normalizeRewardCoins } from '../../../lib/coins.mjs';
 import { parseSearchKeywords, validateSearchKeywordsInput } from '../../../lib/product-search.mjs';
 import { parseChargeMap } from '../../../lib/indian-regions.mjs';
-import { collectColorImages, normalizeProductColors } from '../../../lib/product-colors.mjs';
+import { collectColorImages, collectProductBaseImages, MAX_PRODUCT_IMAGES, normalizeProductColors, PRODUCT_IMAGE_FIELDS } from '../../../lib/product-colors.mjs';
 
 export const dynamic = 'force-dynamic';
 const authorized = isAdminRequest;
 const money = value => typeof value === 'string' && /^\d+(\.\d{1,2})?$/.test(value) && Number.isFinite(Number(value)) && Number(value) <= 10000000;
+const PRODUCT_IMAGE_LABELS = {
+  image: 'image',
+  image2: 'secondary image',
+  image3: 'third image',
+  image4: 'fourth image',
+};
+
+function isValidProductImageValue(value) {
+  if (value == null || value === '') return true;
+  if (typeof value !== 'string' || value.length > 1400000) return false;
+  return (
+    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ||
+    /^https?:\/\/[^\s]+$/.test(value)
+  );
+}
 
 function publicProduct(product) {
   let adeniumOptions = null;
@@ -33,6 +48,7 @@ function publicProduct(product) {
       inStock: typeof val === 'object' && val !== null ? val.inStock !== false : true,
     }));
   }
+  const images = collectProductBaseImages(product);
   const colors = normalizeProductColors(product.colors);
   const productReviews = parseProductReviews(product.productReviews);
   const searchKeywords = parseSearchKeywords(product.searchKeywords);
@@ -45,6 +61,7 @@ function publicProduct(product) {
     : null;
   return {
     ...product,
+    images,
     gstPercent,
     rewardCoins,
     deliveryCharge,
@@ -108,8 +125,25 @@ async function save(request, update) {
   if (data.description != null && (typeof data.description !== 'string' || data.description.length > 10000)) return NextResponse.json({ error: 'Description must be under 10,000 characters.' }, { status: 400 });
   if (data.size != null && typeof data.size !== 'string' && typeof data.size !== 'number') return NextResponse.json({ error: 'Size must be text or a number.' }, { status: 400 });
   const sizeValue = data.size != null && String(data.size).trim() !== '' ? String(data.size).trim().slice(0, 100) : null;
-  if (data.image != null && (typeof data.image !== 'string' || data.image.length > 1400000 || (data.image && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image) && !/^https?:\/\/[^\s]+$/.test(data.image)))) return NextResponse.json({ error: 'Choose a valid JPG, PNG or WebP image.' }, { status: 400 });
-  if (data.image2 != null && (typeof data.image2 !== 'string' || data.image2.length > 1400000 || (data.image2 && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.image2) && !/^https?:\/\/[^\s]+$/.test(data.image2)))) return NextResponse.json({ error: 'Choose a valid JPG, PNG or WebP secondary image.' }, { status: 400 });
+  const hasExplicitImageFields = PRODUCT_IMAGE_FIELDS.some(field => data[field] !== undefined);
+  if (data.images !== undefined) {
+    if (!Array.isArray(data.images)) {
+      return NextResponse.json({ error: 'Invalid product images list.' }, { status: 400 });
+    }
+    if (data.images.length > MAX_PRODUCT_IMAGES) {
+      return NextResponse.json({ error: `You can upload up to ${MAX_PRODUCT_IMAGES} product images.` }, { status: 400 });
+    }
+    for (const img of data.images) {
+      if (!isValidProductImageValue(img)) {
+        return NextResponse.json({ error: 'Choose valid JPG, PNG or WebP product images.' }, { status: 400 });
+      }
+    }
+  }
+  for (const field of PRODUCT_IMAGE_FIELDS) {
+    if (data[field] !== undefined && !isValidProductImageValue(data[field])) {
+      return NextResponse.json({ error: `Choose a valid JPG, PNG or WebP ${PRODUCT_IMAGE_LABELS[field]}.` }, { status: 400 });
+    }
+  }
   const detailFields = ['plantCare', 'deliveryReturns', 'deliveryNote', 'deliveryPincodes', 'replacementInfo', 'deliveryInfo', 'supportInfo', 'packagingInfo'];
   for (const key of detailFields) {
     if (data[key] != null && (typeof data[key] !== 'string' || data[key].length > 10000)) return NextResponse.json({ error: 'Product detail fields must be text under 10,000 characters.' }, { status: 400 });
@@ -160,22 +194,33 @@ async function save(request, update) {
     const id = existing?.id || randomUUID();
     const title = data.title.trim();
     const baseSlug = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'product';
-    let imageUrl = data.image || null;
-    if (imageUrl && imageUrl.startsWith('data:image/')) {
-      try {
-        imageUrl = await uploadDataUrlToR2(imageUrl, 'sellersking/products', baseSlug);
-      } catch (err) {
-        console.warn('R2 upload failed, preserving provided image:', err);
+    const rawProductImages = [];
+    for (let idx = 0; idx < PRODUCT_IMAGE_FIELDS.length; idx++) {
+      const field = PRODUCT_IMAGE_FIELDS[idx];
+      let val;
+      if (hasExplicitImageFields) {
+        val = data[field] !== undefined ? data[field] : (existing ? existing[field] : null);
+      } else if (Array.isArray(data.images)) {
+        val = data.images[idx] ?? null;
+      } else {
+        val = existing ? existing[field] : null;
+      }
+      const trimmed = typeof val === 'string' ? val.trim() : '';
+      if (!trimmed) continue;
+      let resolvedUrl = trimmed;
+      if (resolvedUrl.startsWith('data:image/')) {
+        const nameSuffix = idx === 0 ? baseSlug : `${baseSlug}-${idx + 1}`;
+        try {
+          resolvedUrl = await uploadDataUrlToR2(resolvedUrl, 'sellersking/products', nameSuffix);
+        } catch (err) {
+          console.warn(`R2 upload failed for ${field}, preserving provided image:`, err);
+        }
+      }
+      if (resolvedUrl && !rawProductImages.includes(resolvedUrl)) {
+        rawProductImages.push(resolvedUrl);
       }
     }
-    let imageUrl2 = data.image2 || null;
-    if (imageUrl2 && imageUrl2.startsWith('data:image/')) {
-      try {
-        imageUrl2 = await uploadDataUrlToR2(imageUrl2, 'sellersking/products', `${baseSlug}-2`);
-      } catch (err) {
-        console.warn('R2 upload failed for image2, preserving provided image:', err);
-      }
-    }
+    const [imageUrl = null, imageUrl2 = null, imageUrl3 = null, imageUrl4 = null] = rawProductImages;
     const shippingScope = ['all_india', 'states', 'pincodes'].includes(data.shippingScope) ? data.shippingScope : 'all_india';
     const deliveryStates = typeof data.deliveryStates === 'string' ? data.deliveryStates.trim() || null : null;
     const deliveryPincodes = typeof data.deliveryPincodes === 'string' ? data.deliveryPincodes.trim() || null : null;
@@ -352,7 +397,11 @@ async function save(request, update) {
       productReviews: data.productReviews !== undefined
         ? productReviewsJson
         : (existing ? existing.productReviews : null),
-      description: data.description?.trim() || null, image: imageUrl, image2: imageUrl2,
+      description: data.description?.trim() || null,
+      image: imageUrl,
+      image2: imageUrl2,
+      image3: imageUrl3,
+      image4: imageUrl4,
       inStock: data.inStock !== false, isPublished: data.isPublished !== false,
     };
     for (const key of detailFields) {

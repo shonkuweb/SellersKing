@@ -44,6 +44,8 @@ model Product {
   demoMetrics    Boolean @default(true)
   image          String?
   image2         String?
+  image3         String?
+  image4         String?
   type           String?
   rating         Float   @default(0)
   reviews        Int     @default(0)

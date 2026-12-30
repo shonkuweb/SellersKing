@@ -26,7 +26,7 @@ import { INDIAN_STATES, parseChargeMap } from "../../../lib/indian-regions.mjs";
 import { DEFAULT_PRODUCT_HIGHLIGHTS, HIGHLIGHT_FIELD_META } from "../../../lib/product-highlights.mjs";
 import { parseProductReviews } from "../../../lib/product-reviews.mjs";
 import { MAX_SEARCH_KEYWORDS, parseSearchKeywords, productMatchesSearch } from "../../../lib/product-search.mjs";
-import { collectColorImages, MAX_COLOR_IMAGES } from "../../../lib/product-colors.mjs";
+import { collectColorImages, MAX_COLOR_IMAGES, MAX_PRODUCT_IMAGES, PRODUCT_IMAGE_FIELDS } from "../../../lib/product-colors.mjs";
 import RichDescription from "../../components/RichDescription";
 import styles from "./CategoriesPanel.module.css";
 import invStyles from "./InventoryPanel.module.css";
@@ -54,6 +54,8 @@ const blank = {
   description: "",
   image: "",
   image2: "",
+  image3: "",
+  image4: "",
   inStock: true,
   plantCare: "",
   deliveryReturns: "",
@@ -77,8 +79,8 @@ export default function InventoryPanel() {
   const [saving, setSaving] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [updatingStockId, setUpdatingStockId] = useState(null);
-  const [isDraggingPrimary, setIsDraggingPrimary] = useState(false);
-  const [isDraggingSecondary, setIsDraggingSecondary] = useState(false);
+  const [draggingImageSlot, setDraggingImageSlot] = useState(null);
+  const [isDraggingGallery, setIsDraggingGallery] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCatFilter, setSelectedCatFilter] = useState("");
   const [stockFilter, setStockFilter] = useState("all"); // 'all' | 'in_stock' | 'sold_out'
@@ -97,8 +99,8 @@ export default function InventoryPanel() {
   const [newPinFee, setNewPinFee] = useState("");
   const [descPreviewMode, setDescPreviewMode] = useState(false);
 
-  const fileRef = useRef(null);
-  const fileRef2 = useRef(null);
+  const imageSlotRefs = useRef([]);
+  const multiImageRef = useRef(null);
   const nameRef = useRef(null);
   const descRef = useRef(null);
   const imageVersion = useRef(0);
@@ -267,6 +269,8 @@ export default function InventoryPanel() {
       rewardCoins: product.rewardCoins != null ? String(product.rewardCoins) : "0",
       image: product.image || "",
       image2: product.image2 || "",
+      image3: product.image3 || "",
+      image4: product.image4 || "",
       description: product.description || "",
       size: product.size || "",
       ...Object.fromEntries(["plantCare", "deliveryReturns", "deliveryNote", "replacementInfo", "deliveryInfo", "supportInfo", "packagingInfo", "soldLast24Hours"].map(key => [key, product[key] ?? ""]))
@@ -534,8 +538,8 @@ export default function InventoryPanel() {
     setKeywordDraft("");
     setProcessing(false);
     setError("");
-    setIsDraggingPrimary(false);
-    setIsDraggingSecondary(false);
+    setDraggingImageSlot(null);
+    setIsDraggingGallery(false);
   };
 
   const change = (key, value) => setForm(current => ({ ...current, [key]: value }));
@@ -553,17 +557,84 @@ export default function InventoryPanel() {
     });
   };
 
-  const processFile = async (file, field = "image") => {
-    if (!file) return;
-    setError("");
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { setError("Choose a JPG, PNG or WebP image."); return; }
-    if (file.size > 10 * 1024 * 1024) { setError("Choose an image smaller than 10 MB."); return; }
+  const getFormProductImages = (currentForm) =>
+    PRODUCT_IMAGE_FIELDS.map(field => currentForm?.[field]).filter(
+      img => typeof img === "string" && img.trim()
+    );
+
+  const applyProductImagesList = (currentForm, list) => {
+    const cleanList = list.filter(Boolean).slice(0, MAX_PRODUCT_IMAGES);
+    return {
+      ...currentForm,
+      image: cleanList[0] || "",
+      image2: cleanList[1] || "",
+      image3: cleanList[2] || "",
+      image4: cleanList[3] || "",
+    };
+  };
+
+  const processProductFiles = async (fileList, targetSlotIndex = null) => {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
+
+    for (const file of files) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        setError("Choose a JPG, PNG or WebP image.");
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setError("Choose an image smaller than 10 MB.");
+        return;
+      }
+    }
+
+    const currentImages = getFormProductImages(form);
+    const isSingleSlotReplace =
+      files.length === 1 &&
+      targetSlotIndex !== null &&
+      targetSlotIndex >= 0 &&
+      targetSlotIndex < currentImages.length;
+
+    if (!isSingleSlotReplace) {
+      const remainingSlots = Math.max(0, MAX_PRODUCT_IMAGES - currentImages.length);
+      if (remainingSlots === 0) {
+        setError(`You can upload up to ${MAX_PRODUCT_IMAGES} product images. Remove an image to add a new one.`);
+        return;
+      }
+      if (files.length > remainingSlots) {
+        setError(`Only ${remainingSlots} more image(s) allowed (maximum ${MAX_PRODUCT_IMAGES} product images).`);
+      } else {
+        setError("");
+      }
+    } else {
+      setError("");
+    }
+
+    const filesToProcess = isSingleSlotReplace
+      ? files.slice(0, 1)
+      : files.slice(0, Math.max(0, MAX_PRODUCT_IMAGES - currentImages.length));
+
     const version = ++imageVersion.current;
     setProcessing(true);
     try {
-      const thumbnail = await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1200, useWebWorker: true });
-      const dataUrl = await imageCompression.getDataUrlFromFile(thumbnail);
-      if (version === imageVersion.current) setForm(current => current ? { ...current, [field]: dataUrl } : null);
+      const dataUrls = [];
+      for (const file of filesToProcess) {
+        const thumbnail = await imageCompression(file, { maxSizeMB: 0.8, maxWidthOrHeight: 1200, useWebWorker: true });
+        const dataUrl = await imageCompression.getDataUrlFromFile(thumbnail);
+        dataUrls.push(dataUrl);
+      }
+      if (version === imageVersion.current) {
+        setForm(current => {
+          if (!current) return null;
+          const existing = getFormProductImages(current);
+          if (isSingleSlotReplace && targetSlotIndex < existing.length) {
+            const next = [...existing];
+            next[targetSlotIndex] = dataUrls[0];
+            return applyProductImagesList(current, next);
+          }
+          return applyProductImagesList(current, [...existing, ...dataUrls]);
+        });
+      }
     } catch {
       if (version === imageVersion.current) setError("This image could not be processed. Please try another.");
     } finally {
@@ -571,10 +642,30 @@ export default function InventoryPanel() {
     }
   };
 
-  const upload = async (event, field = "image") => {
-    const file = event.target.files?.[0];
+  const uploadProductImages = (event, targetSlotIndex = null) => {
+    const files = event.target.files ? Array.from(event.target.files) : [];
     event.target.value = "";
-    processFile(file, field);
+    processProductFiles(files, targetSlotIndex);
+  };
+
+  const removeProductImage = (slotIndex) => {
+    setForm(current => {
+      if (!current) return null;
+      const next = getFormProductImages(current).filter((_, idx) => idx !== slotIndex);
+      return applyProductImagesList(current, next);
+    });
+  };
+
+  const makePrimaryProductImage = (slotIndex) => {
+    if (slotIndex <= 0) return;
+    setForm(current => {
+      if (!current) return null;
+      const existing = getFormProductImages(current);
+      if (slotIndex >= existing.length) return current;
+      const chosen = existing[slotIndex];
+      const next = [chosen, ...existing.filter((_, idx) => idx !== slotIndex)];
+      return applyProductImagesList(current, next);
+    });
   };
 
   const save = async event => {
@@ -683,6 +774,8 @@ export default function InventoryPanel() {
         description: product.description || "",
         image: product.image || "",
         image2: product.image2 || "",
+        image3: product.image3 || "",
+        image4: product.image4 || "",
         inStock: product.inStock !== false,
         isPublished: product.isPublished !== false,
         shippingScope: product.shippingScope || "all_india",
@@ -1454,69 +1547,158 @@ export default function InventoryPanel() {
               )}
             </div>
 
-            {/* Images */}
-            <span className={styles.label}>Product images (up to 2)</span>
-            <div className={styles.formColumns}>
-              <div>
-                <span className={styles.label} style={{ fontSize: 11, color: "#68786e", marginBottom: 6 }}>Primary image</span>
+            {/* Images (up to 4) */}
+            {(() => {
+              const productImages = getFormProductImages(form);
+              return (
                 <div
-                  className={`${styles.imagePicker} ${isDraggingPrimary ? styles.imagePickerDragging : ""}`}
-                  onDragOver={(e) => { e.preventDefault(); setIsDraggingPrimary(true); }}
-                  onDragEnter={(e) => { e.preventDefault(); setIsDraggingPrimary(true); }}
-                  onDragLeave={(e) => { e.preventDefault(); setIsDraggingPrimary(false); }}
+                  className={`${invStyles.productImagesSection} ${isDraggingGallery ? invStyles.productImagesSectionDragging : ""}`}
+                  onDragOver={(e) => { e.preventDefault(); setIsDraggingGallery(true); }}
+                  onDragEnter={(e) => { e.preventDefault(); setIsDraggingGallery(true); }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                      setIsDraggingGallery(false);
+                    }
+                  }}
                   onDrop={(e) => {
                     e.preventDefault();
-                    setIsDraggingPrimary(false);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) processFile(file, "image");
+                    setIsDraggingGallery(false);
+                    setDraggingImageSlot(null);
+                    const files = e.dataTransfer.files;
+                    if (files?.length) processProductFiles(files, null);
                   }}
                 >
-                  <div
-                    className={`${styles.preview} ${isDraggingPrimary ? styles.previewDragging : ""}`}
-                    onClick={() => fileRef.current?.click()}
-                    title="Click or drag and drop image here"
-                  >
-                    {form.image ? <img src={form.image} alt="Primary image preview" /> : isDraggingPrimary ? <FiUpload aria-hidden="true" /> : <FiImage aria-hidden="true" />}
+                  <div className={invStyles.sizeSectionHeader}>
+                    <div>
+                      <h4 className={invStyles.sizeSectionTitle}>
+                        <span>Product Images (up to {MAX_PRODUCT_IMAGES})</span>
+                        <span className={invStyles.sizeSectionBadge}>
+                          {productImages.length}/{MAX_PRODUCT_IMAGES} uploaded
+                        </span>
+                      </h4>
+                      <p className={invStyles.sizeSectionDesc}>
+                        Upload up to {MAX_PRODUCT_IMAGES} product photos (JPG, PNG, or WebP). Image #1 is the primary catalog photo. Drag &amp; drop multiple files at once or upload slot by slot.
+                      </p>
+                    </div>
+                    <div>
+                      <input
+                        ref={multiImageRef}
+                        className={styles.fileInput}
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp"
+                        aria-label={`Upload up to ${MAX_PRODUCT_IMAGES} product images`}
+                        disabled={processing || productImages.length >= MAX_PRODUCT_IMAGES}
+                        onChange={(e) => uploadProductImages(e, null)}
+                      />
+                      <button
+                        type="button"
+                        className={invStyles.btnAddSize}
+                        disabled={processing || productImages.length >= MAX_PRODUCT_IMAGES}
+                        onClick={() => multiImageRef.current?.click()}
+                      >
+                        <FiUpload aria-hidden="true" />
+                        <span>{processing ? "Preparing…" : productImages.length >= MAX_PRODUCT_IMAGES ? "Max 4 Reached" : "Select Images"}</span>
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <input ref={fileRef} className={styles.fileInput} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload product image" disabled={processing} onChange={e => upload(e, "image")} />
-                    <button type="button" className={styles.secondary} disabled={processing} onClick={() => fileRef.current?.click()}><FiUpload aria-hidden="true" />{processing ? "Preparing…" : form.image ? "Change image" : "Upload image"}</button>
-                    <p className={styles.hint}>Drag & drop image here</p>
-                    {form.image && <button type="button" className={styles.textButton} disabled={processing} onClick={() => change("image", "")}>Remove image</button>}
-                  </div>
-                </div>
-              </div>
 
-              <div>
-                <span className={styles.label} style={{ fontSize: 11, color: "#68786e", marginBottom: 6 }}>Second image (optional)</span>
-                <div
-                  className={`${styles.imagePicker} ${isDraggingSecondary ? styles.imagePickerDragging : ""}`}
-                  onDragOver={(e) => { e.preventDefault(); setIsDraggingSecondary(true); }}
-                  onDragEnter={(e) => { e.preventDefault(); setIsDraggingSecondary(true); }}
-                  onDragLeave={(e) => { e.preventDefault(); setIsDraggingSecondary(false); }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDraggingSecondary(false);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file) processFile(file, "image2");
-                  }}
-                >
-                  <div
-                    className={`${styles.preview} ${isDraggingSecondary ? styles.previewDragging : ""}`}
-                    onClick={() => fileRef2.current?.click()}
-                    title="Click or drag and drop image here"
-                  >
-                    {form.image2 ? <img src={form.image2} alt="Second image preview" /> : isDraggingSecondary ? <FiUpload aria-hidden="true" /> : <FiImage aria-hidden="true" />}
-                  </div>
-                  <div>
-                    <input ref={fileRef2} className={styles.fileInput} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload second product image" disabled={processing} onChange={e => upload(e, "image2")} />
-                    <button type="button" className={styles.secondary} disabled={processing} onClick={() => fileRef2.current?.click()}><FiUpload aria-hidden="true" />{processing ? "Preparing…" : form.image2 ? "Change image" : "Upload image"}</button>
-                    <p className={styles.hint}>Drag & drop image here</p>
-                    {form.image2 && <button type="button" className={styles.textButton} disabled={processing} onClick={() => change("image2", "")}>Remove image</button>}
+                  <div className={invStyles.productImagesGrid}>
+                    {PRODUCT_IMAGE_FIELDS.map((field, idx) => {
+                      const imgSrc = productImages[idx] || "";
+                      const isDraggingSlot = draggingImageSlot === idx;
+                      const slotTitle = idx === 0 ? "Primary image (#1)" : `Image ${idx + 1} (optional)`;
+
+                      return (
+                        <div
+                          key={field}
+                          className={`${invStyles.productImageSlotCard} ${isDraggingSlot ? invStyles.productImageSlotDragging : ""}`}
+                          onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDraggingImageSlot(idx); }}
+                          onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setDraggingImageSlot(idx); }}
+                          onDragLeave={(e) => { e.stopPropagation(); setDraggingImageSlot(null); }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setDraggingImageSlot(null);
+                            setIsDraggingGallery(false);
+                            const files = e.dataTransfer.files;
+                            if (files?.length) processProductFiles(files, idx);
+                          }}
+                        >
+                          <div className={invStyles.productImageSlotHeader}>
+                            <span className={invStyles.productImageSlotTitle}>{slotTitle}</span>
+                            {idx === 0 && imgSrc && (
+                              <span className={invStyles.primarySlotPill}>Primary</span>
+                            )}
+                          </div>
+
+                          <div className={invStyles.productImageSlotBody}>
+                            <div
+                              className={`${styles.preview} ${isDraggingSlot ? styles.previewDragging : ""}`}
+                              onClick={() => imageSlotRefs.current[idx]?.click()}
+                              title="Click or drag and drop image here"
+                            >
+                              {imgSrc ? (
+                                <img src={imgSrc} alt={`${slotTitle} preview`} />
+                              ) : isDraggingSlot ? (
+                                <FiUpload aria-hidden="true" />
+                              ) : (
+                                <FiImage aria-hidden="true" />
+                              )}
+                            </div>
+
+                            <div className={invStyles.productImageSlotActions}>
+                              <input
+                                ref={(el) => { imageSlotRefs.current[idx] = el; }}
+                                className={styles.fileInput}
+                                type="file"
+                                multiple={!imgSrc}
+                                accept="image/jpeg,image/png,image/webp"
+                                aria-label={`Upload ${slotTitle}`}
+                                disabled={processing}
+                                onChange={(e) => uploadProductImages(e, imgSrc ? idx : null)}
+                              />
+                              <button
+                                type="button"
+                                className={styles.secondary}
+                                disabled={processing}
+                                onClick={() => imageSlotRefs.current[idx]?.click()}
+                              >
+                                <FiUpload aria-hidden="true" />
+                                <span>{processing ? "Preparing…" : imgSrc ? "Change image" : "Upload image"}</span>
+                              </button>
+                              <p className={invStyles.slotDropHint}>Drag &amp; drop image here</p>
+                              {imgSrc && (
+                                <div className={invStyles.slotTextActions}>
+                                  {idx > 0 && (
+                                    <button
+                                      type="button"
+                                      className={invStyles.slotPrimaryBtn}
+                                      disabled={processing}
+                                      onClick={() => makePrimaryProductImage(idx)}
+                                    >
+                                      Set as primary
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={styles.textButton}
+                                    disabled={processing}
+                                    onClick={() => removeProductImage(idx)}
+                                  >
+                                    Remove image
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Product Review Verification Images & Text */}
             <div className={invStyles.reviewSectionContainer}>

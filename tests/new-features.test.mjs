@@ -519,3 +519,78 @@ test('multi-image color gallery resolves multiple photos per color with base ima
   assert.deepEqual(noBaseGallery.activeImages, ['https://cdn.sellersking.com/white-legacy.jpg']);
 });
 
+test('collectProductBaseImages and gallery support up to 4 product images and initializer adds image3/image4', async () => {
+  const { collectProductBaseImages, buildProductGalleryImages, MAX_PRODUCT_IMAGES } = await import('../lib/product-colors.mjs');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const Database = (await import('better-sqlite3')).default;
+
+  assert.equal(MAX_PRODUCT_IMAGES, 4);
+
+  const fourImageProduct = {
+    image: 'https://cdn.sellersking.com/p-1.jpg',
+    image2: 'https://cdn.sellersking.com/p-2.jpg',
+    image3: 'https://cdn.sellersking.com/p-3.jpg',
+    image4: 'https://cdn.sellersking.com/p-4.jpg',
+    images: [
+      'https://cdn.sellersking.com/p-1.jpg',
+      'https://cdn.sellersking.com/p-2.jpg',
+      'https://cdn.sellersking.com/p-3.jpg',
+      'https://cdn.sellersking.com/p-4.jpg',
+      'https://cdn.sellersking.com/p-5.jpg',
+    ],
+    colors: JSON.stringify([
+      {
+        id: 'c1',
+        name: 'Red',
+        hex: '#ef4444',
+        images: ['https://cdn.sellersking.com/red-1.jpg', 'https://cdn.sellersking.com/p-2.jpg'],
+      },
+    ]),
+  };
+
+  assert.deepEqual(collectProductBaseImages(fourImageProduct), [
+    'https://cdn.sellersking.com/p-1.jpg',
+    'https://cdn.sellersking.com/p-2.jpg',
+    'https://cdn.sellersking.com/p-3.jpg',
+    'https://cdn.sellersking.com/p-4.jpg',
+  ]);
+
+  const galleryNoColor = buildProductGalleryImages(fourImageProduct, null);
+  assert.deepEqual(galleryNoColor.activeImages, [
+    'https://cdn.sellersking.com/p-1.jpg',
+    'https://cdn.sellersking.com/p-2.jpg',
+    'https://cdn.sellersking.com/p-3.jpg',
+    'https://cdn.sellersking.com/p-4.jpg',
+  ]);
+
+  const galleryRed = buildProductGalleryImages(fourImageProduct, 'Red');
+  assert.deepEqual(galleryRed.activeImages, [
+    'https://cdn.sellersking.com/red-1.jpg',
+    'https://cdn.sellersking.com/p-2.jpg',
+    'https://cdn.sellersking.com/p-1.jpg',
+    'https://cdn.sellersking.com/p-3.jpg',
+    'https://cdn.sellersking.com/p-4.jpg',
+  ]);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'sellersking-product-images-'));
+  const filename = path.join(dir, 'test.db');
+  const db = new Database(filename);
+  try {
+    db.exec('CREATE TABLE Settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    db.exec('CREATE TABLE Product (id TEXT PRIMARY KEY, slug TEXT, title TEXT, price TEXT, image TEXT, image2 TEXT)');
+    execFileSync(process.execPath, ['scripts/initialize-categories.cjs'], {
+      env: { ...process.env, DATABASE_URL: `file:${filename}` },
+      stdio: 'pipe',
+    });
+    const columns = db.prepare('PRAGMA table_info(Product)').all().map(c => c.name);
+    assert.ok(columns.includes('image3'), 'Product table must include image3 column');
+    assert.ok(columns.includes('image4'), 'Product table must include image4 column');
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+

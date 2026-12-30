@@ -63,6 +63,8 @@ try {
         inStock: 'BOOLEAN NOT NULL DEFAULT true',
         isPublished: 'BOOLEAN NOT NULL DEFAULT false',
         image2: 'TEXT',
+        image3: 'TEXT',
+        image4: 'TEXT',
         order: 'INTEGER NOT NULL DEFAULT 0',
         colors: 'TEXT',
         productReviews: 'TEXT',

@@ -1,5 +1,6 @@
 import { prisma } from "../../../lib/prisma";
 import { business, siteUrl } from "../../../lib/business.mjs";
+import { collectProductBaseImages } from "../../../lib/product-colors.mjs";
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
@@ -20,7 +21,7 @@ export async function generateMetadata({ params }) {
     const title = `${product.title} | ${business.name}`;
     const description = plainDesc ? plainDesc.slice(0, 160) : `View ${product.title} at ${business.name}.`;
 
-    const ogImages = [product.image, product.image2].filter(Boolean).map(url => ({ url, alt: `${business.name} - ${product.title}` }));
+    const ogImages = collectProductBaseImages(product).map(url => ({ url, alt: `${business.name} - ${product.title}` }));
     return {
       title: { absolute: title },
       description,
@@ -73,7 +74,7 @@ export default async function ProductLayout({ children, params }) {
         "@context": "https://schema.org/",
         "@type": "Product",
         "name": product.title,
-        "image": [product.image, product.image2].filter(Boolean),
+        "image": collectProductBaseImages(product),
         ...(product.description ? { description: product.description } : {}),
         "sku": product.id,
         "brand": {
